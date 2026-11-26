@@ -1,0 +1,817 @@
+% =============================================================================
+%  CropScope -- IMRaD paper, IEEE conference template (IEEEtran, two columns)
+%  Course 4-SRC-10-804 Scientific Research and Communication, Central Asian Univ.
+%
+%  Build:  tectonic main.tex          (or)   latexmk -pdf main.tex
+%
+%  DRAFT MARKERS. Anything not yet decided or not yet measured is wrapped in
+%  \pending{...} and prints as a red bracket. Set \draftfalse below to hide
+%  every marker at once before submission; first make sure none is left that
+%  the text still depends on (search the file for "\pending").
+%
+%  HONESTY RULE. Every number in this paper is one of: (a) published by others,
+%  with a citation; (b) measured from the files in ../../results/Fold_1/; or
+%  (c) the improved run reported on slide 10 of the midterm deck. Nothing
+%  planned is written as done. Keep it that way.
+% =============================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+% ---- fonts: IEEE uses Times --------------------------------------------------
+% pdfLaTeX (Overleaf default): IEEEtran selects Times by itself.
+% XeLaTeX / tectonic: Times is not reachable that way and LaTeX silently falls
+% back to Computer Modern, so load the free Times clone TeX Gyre Termes.
+\usepackage{iftex}
+\usepackage{amsmath,amssymb}
+\ifXeTeX
+  \usepackage{fontspec}
+  \setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular,
+    BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \usepackage{unicode-math}
+  \setmathfont{texgyretermes-math.otf}
+\else
+  \usepackage[T1]{fontenc}
+\fi
+
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.multipart,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{pgfplotstable}
+\usepackage[hidelinks]{hyperref}
+
+% ---- draft markers ----------------------------------------------------------
+\newif\ifdraft
+\drafttrue   % <-- \draftfalse hides every \pending{} marker
+\newcommand{\pending}[1]{\ifdraft{\color{red!75!black}\,[\textit{Pending:} #1]}\fi}
+
+% ---- shared colours for figures (print-safe) ------------------------------
+\definecolor{cAccent}{HTML}{C77700}   % amber, as in the midterm deck
+\definecolor{cNavy}{HTML}{1F2F4D}     % navy, as in the midterm deck
+\definecolor{cGrey}{HTML}{8A8F99}
+\definecolor{cLight}{HTML}{EEF1F6}
+
+\tikzset{
+  box/.style={draw=cNavy, rounded corners=2pt, fill=cLight, align=center,
+              font=\scriptsize, inner sep=3pt, minimum height=6mm},
+  hot/.style={box, fill=cAccent!18, draw=cAccent!80!black},
+  arr/.style={-{Stealth[length=1.8mm]}, thick, cNavy},
+  zone/.style={draw=cGrey, dashed, rounded corners=3pt, inner sep=5pt},
+  zlabel/.style={font=\scriptsize\bfseries, text=cGrey},
+  umlclass/.style={draw=cNavy, rectangle split, rectangle split parts=3,
+                   rectangle split part fill={cNavy!12,white,white},
+                   font=\scriptsize, align=left, inner sep=2.5pt,
+                   text width=#1},
+  umlclass/.default=31mm,
+}
+
+\begin{document}
+
+\title{CropScope: Attention-Based Crop-Type\\
+Segmentation from Sentinel-2\\ Satellite Image Time Series}
+
+\author{\IEEEauthorblockN{Aziz Rixsiev}
+\IEEEauthorblockA{\textit{BSc in Computer Science, School of Engineering}\\
+\textit{Central Asian University}\\
+Tashkent, Uzbekistan\\
+Student ID 230849 \quad Team: Space Eye}
+}
+
+\maketitle
+
+% =============================================================================
+\begin{abstract}
+Agricultural subsidies worth over 50 billion euros a year in the European
+Union depend on knowing which crop grows in which field, yet these maps still
+rest largely on farmers' manual declarations. Free Sentinel-2 satellite images
+cover every field every few days, but turning a year of images into a reliable
+per-pixel crop map is still an open problem. The attention-based U-TAE network
+reports 63.1 mean intersection-over-union (mIoU) on the public PASTIS
+benchmark, but it was trained with a 2021 recipe, its accuracy is very uneven
+across crops, and it gives no signal of where it is wrong. This paper presents
+CropScope: an independent PyTorch reimplementation of U-TAE with 1,087,260
+parameters, seven training and inference techniques that the original paper
+did not use, and a web viewer that shows each prediction together with its
+confidence and the dates the model relied on. On one PASTIS split, our
+reproduced baseline reaches 82.98\% overall accuracy and 59.64 mIoU, with
+per-crop scores ranging from 88.3 (winter rapeseed) to 0.0 (potatoes). An
+improved run reaches 85\% overall accuracy, 1.8 points above the published
+result, and 61 mIoU, which is still 2.1 points below it. The viewer returns a
+full prediction in about 2~s on a laptop CPU. The results suggest that training
+changes alone can raise overall accuracy at the same model size, and that rare
+crops are what holds mIoU back.
+\end{abstract}
+
+\begin{IEEEkeywords}
+satellite image time series, crop-type mapping, semantic segmentation,
+temporal attention, Sentinel-2, uncertainty
+\end{IEEEkeywords}
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+\subsection{Context: Who Needs Crop Maps}
+
+Knowing which crop grows in which field is a basic input for farm policy,
+food security and water management. In the European Union (EU), crop maps
+are needed to allocate Common Agricultural Policy subsidies worth over
+50 billion euros per year \cite{garnot2021utae,garnot2020psetae}. In France
+alone, farmers declare about 10 million parcels by hand every year
+\cite{garnot2020psetae}. At the same time, the Sentinel satellites collect
+over 25~Tb of free data over the EU each year \cite{garnot2020ltae}.
+Satellites see every field every few days. The open question is who turns
+that data into a crop map.
+
+The need is concrete and growing:
+\begin{itemize}
+\item \emph{It is now EU law.} Since 1 January 2023, every EU country must
+run an Area Monitoring System based on Copernicus Sentinel images
+\cite{eu2021reg2116}. Ireland, for example, checks about 1.1 million declared
+parcels this way, replacing on-the-spot inspections of about 5\% of farmers
+\cite{dafm2023ams}.
+\item \emph{Subsidy errors.} EU auditors report that errors in direct farm
+payments come mostly from farmers declaring more eligible land than they
+actually farm \cite{eca2023annual}.
+\item \emph{Food security.} The GEOGLAM Crop Monitor for Early Warning, run
+with FAO, WFP and FEWS NET, warns early of harvest failure in countries at
+risk, where field surveys are too costly; crop-type maps are one of its
+required inputs \cite{geoglam2026cmew}.
+\item \emph{Water in Central Asia.} Cotton and wheat use 66.9\% and 16.4\% of
+the irrigation water of the five main crops in Central Asia
+\cite{han2022centralasia}. The Aral Sea shrank from 30,256~km$^2$ in May 2000
+to 6,926~km$^2$ in November 2014 \cite{sun2019aral}. FAO already maps wheat
+from satellite images in the Syrdarya region of Uzbekistan
+\cite{fao2026syrdarya}.
+\end{itemize}
+
+\subsection{Related Work}
+
+A \emph{satellite image time series} (SITS) is a stack of images of the same
+place taken on many dates, so it is closer to a video than to a photograph.
+This matters because two crops can look the same on one date but grow, flower
+and get harvested at different times \cite{garnot2020psetae}.
+
+\emph{Attention}, introduced by the Transformer \cite{vaswani2017attention},
+lets a model learn how much weight to give each element of a sequence; here,
+each date. PSE-TAE \cite{garnot2020psetae} brought attention to crop
+classification, and L-TAE \cite{garnot2020ltae} made it light enough to run
+on every pixel by using one learned query per attention head. U-Net
+\cite{ronneberger2015unet} is the standard encoder--decoder design for sharp
+boundaries, which matter for field edges. U-TAE \cite{garnot2021utae}
+combines the two: a U-Net encoder shared across all dates, and an L-TAE that
+collapses time at the lowest resolution and whose attention is reused on every
+skip connection. The same paper released PASTIS, the benchmark used here.
+
+The bar is moving. TSViT \cite{tarasiou2023tsvit}, a vision transformer for
+SITS, reports higher scores on PASTIS than U-TAE. TEA \cite{kang2026tea}
+(2026, preprint) trains a student network on randomly shortened sequences
+under a teacher that sees the full year, and reports gains for an unchanged
+U-TAE. On the training side, decoupled weight decay (AdamW)
+\cite{loshchilov2019adamw}, cosine learning-rate schedules
+\cite{loshchilov2017sgdr}, focal loss for rare classes \cite{lin2017focal}
+and mixed-precision arithmetic \cite{micikevicius2018mixed} all appeared or
+matured around or after U-TAE's recipe was fixed. Finally, Guo
+\emph{et al.} \cite{guo2017calibration} showed that modern networks are
+overconfident: the probability they report is often higher than their real
+accuracy.
+
+\subsection{Gap}
+
+U-TAE remains the best published model for its size, but three things
+separate it from a tool people can trust. First, its 2021 training recipe
+(Adam at a fixed learning rate, plain cross-entropy, no augmentation) has not
+been revisited. Second, its accuracy is very uneven across crops, and rare
+crops are the weakest. Third, it outputs one label per pixel with no
+indication of reliability, so a user cannot tell which fields to trust.
+
+\subsection{Purpose and Research Questions}
+
+This paper presents CropScope, a system that takes a year of Sentinel-2
+images of an area and returns a crop map of every 10~m square, a confidence
+value per pixel, and the dates the model relied on (Fig.~\ref{fig:overview}).
+It asks three research questions:
+\begin{itemize}
+\item \textbf{RQ1.} Which modern training techniques actually improve U-TAE?
+We add them one at a time to see which one earns its place. Target: the
+published 63.1 mIoU.
+\item \textbf{RQ2.} How can the severe class imbalance in PASTIS be
+reduced, so that rare crops are recognised without losing accuracy on common
+crops?
+\item \textbf{RQ3.} To what extent does the model's per-pixel confidence
+point to its real errors, and how can this be shown to users so they know
+which parts of the map to trust?
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm]
+  \node[box, text width=17mm] (in) {A year of\\Sentinel-2 images\\of an area};
+  \node[hot, right=of in, text width=15mm] (m) {CropScope\\model (U-TAE)};
+  \node[box, right=of m, text width=24mm, align=left] (out)
+       {$\bullet$ crop map, 10~m\\$\bullet$ confidence per pixel\\%
+        $\bullet$ date attention};
+  \draw[arr] (in) -- (m);
+  \draw[arr] (m) -- (out);
+\end{tikzpicture}
+\caption{CropScope at a glance: one year of free satellite images in; a crop
+map, its confidence and the dates that mattered out.}
+\label{fig:overview}
+\end{figure}
+
+% =============================================================================
+\section{Methods}
+% =============================================================================
+
+\subsection{Dataset}
+
+We use PASTIS \cite{garnot2021utae}: 2,433 Sentinel-2 sequences of
+$128\times128$ pixels at 10~m per pixel, from four regions of France. Each
+sequence holds between 38 and 61 images taken from September 2018 to
+November 2019, with 10 spectral bands per image and a median gap of 5 days.
+About 28\% of images are at least partly cloudy; following
+\cite{garnot2021utae}, no cloud masking is applied. Each pixel carries one of
+18 crop labels, a background label, or a \emph{void} label for unlabelled
+pixels; void is ignored in training and scoring. PASTIS comes with an official
+split into five folds. We use split~1: folds 1--3 for training (1,455
+patches), fold~4 for validation (482) and fold~5 for testing (496). Each band
+is standardised with the mean and standard deviation of the training folds.
+
+\subsection{Model: Why U-TAE}
+
+U-TAE gives the best accuracy for its size in its own comparison
+(Table~\ref{tab:why}), it is the fastest model there at inference, its code is
+open, and at 1.09M parameters it runs on a laptop CPU. It is not the most
+accurate model on PASTIS today \cite{tarasiou2023tsvit}; it was chosen because
+it is small enough to train on a free cloud GPU and to serve from a laptop.
+
+\begin{table}[t]
+\caption{Published Results on PASTIS (Semantic Segmentation)}
+\label{tab:why}
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Model & Params (k) & OA (\%) & mIoU \\
+\midrule
+\textbf{U-TAE} & 1,087 & \textbf{83.2} & \textbf{63.1} \\
+3D U-Net & 1,554 & 81.3 & 58.4 \\
+U-Net + ConvLSTM & 1,508 & 82.1 & 57.8 \\
+U-TAE, single date (Aug.) & 1,004 & 65.6 & 28.3 \\
+\bottomrule
+\multicolumn{4}{l}{\footnotesize All values from \cite{garnot2021utae},
+five-fold mean.}
+\end{tabular}
+\end{table}
+
+We reimplemented U-TAE file by file in PyTorch, checking each module against
+the authors' code (Fig.~\ref{fig:utae}). The encoder has four levels (64, 64,
+64 and 128 channels) and applies the same weights to every date. At the
+deepest level ($16\times16$), an L-TAE with 16 heads turns each pixel's
+sequence of dates into one vector and returns one attention mask per head.
+These masks are resized and reused to collapse time on every skip
+connection. The decoder (128, 64, 32, 32 channels) brings the map back to
+$128\times128$ and outputs 20 class scores per pixel. Sequences in a batch
+have different lengths, so shorter ones are padded with zero-valued frames,
+which the model detects and excludes from attention. The rebuilt model has
+exactly 1,087,260 trainable parameters, matching the 1,087k reported in
+\cite{garnot2021utae}. No pretrained weights are used.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=3mm and 4mm]
+  \node[box, text width=11mm, minimum height=11mm] (x) {Input\\$T{\times}10$\\$128{\times}128$};
+  \node[box, right=of x, text width=13mm, minimum height=11mm] (enc) {Shared\\encoder\\(4 levels)};
+  \node[hot, right=of enc, text width=10mm, minimum height=11mm] (lt) {L-TAE\\at\\$16{\times}16$};
+  \node[box, right=of lt, text width=11mm, minimum height=11mm] (dec) {Decoder\\(4 levels)};
+  \node[box, right=of dec, text width=11mm, minimum height=11mm] (y) {Class\\scores\\$20{\times}128^2$};
+  \draw[arr] (x) -- (enc);
+  \draw[arr] (enc) -- (lt);
+  \draw[arr] (lt) -- (dec);
+  \draw[arr] (dec) -- (y);
+  \node[box, below=7mm of lt, text width=25mm] (agg)
+       {Skip connections:\\time collapsed with\\the same masks};
+  \draw[arr] (enc.south) |- (agg.west);
+  \draw[arr] (agg.east) -| (dec.south);
+  \draw[arr, dashed, cAccent!80!black] (lt.south) -- node[right, font=\tiny,
+        text=cAccent!80!black, inner sep=1pt]{masks} (agg.north);
+\end{tikzpicture}
+\caption{U-TAE as implemented in CropScope. Attention is computed once by
+L-TAE at $16\times16$ and reused at every resolution.}
+\label{fig:utae}
+\end{figure}
+
+\subsection{Training Recipe}
+
+The baseline follows the published recipe \cite{garnot2021utae}: Adam at a
+fixed learning rate of 0.001, cross-entropy loss with zero weight on void, and
+the checkpoint with the best validation mIoU kept for testing. Table
+\ref{tab:additions} lists the seven additions that the original paper did not
+use. Each is behind its own switch, off by default, so that each can be
+measured alone (RQ1).
+
+\begin{table}[t]
+\caption{Additions Beyond the Original Recipe}
+\label{tab:additions}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright}p{21mm}>{\raggedright}X>{\raggedright\arraybackslash}p{15mm}@{}}
+\toprule
+Addition & What it does & Code status \\
+\midrule
+AdamW + cosine warm-up \cite{loshchilov2019adamw,loshchilov2017sgdr} &
+Big steps early, careful steps at the end; the paper used one fixed step
+size & Implemented \\
+Flip / rotation augmentation & Fields shown mirrored and rotated: more
+variety from the same data & Implemented \\
+Temporal dropout & Random dates hidden in training: robust to cloudy or
+missing dates & Implemented \\
+Class-weighted focal loss \cite{lin2017focal} & Mistakes on rare crops cost
+more & Class weights only \\
+Mixed precision (AMP) \cite{micikevicius2018mixed} & Arithmetic in 16-bit
+numbers: faster training & Implemented \\
+Test-time augmentation & Average the predictions of 8 rotated and flipped
+copies & Planned \\
+Temperature scaling \cite{guo2017calibration} & One number, fitted on the
+validation fold, that makes confidence match real accuracy & Implemented \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{System Design and Deployment}
+
+CropScope runs on two machines (Fig.~\ref{fig:deploy}). Training runs in a
+Kaggle notebook, where PASTIS is mounted and a free GPU is available. The run
+writes the best weights, the run configuration, the metrics, and portable
+\texttt{.npz} sample bundles. Each bundle holds one patch's image stack,
+dates, ground truth, normalisation statistics and geographic footprint, so
+the viewer needs no dataset at all. These files are downloaded to a laptop.
+There, a FastAPI server rebuilds the model from its configuration, runs it on
+the CPU and serves the result to a browser page written in plain HTML, CSS
+and JavaScript, with no build step. A Cloudflare quick tunnel gives the
+server a temporary public link for demonstrations. Table~\ref{tab:stack} lists
+the software and hardware.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm and 6mm]
+  % --- Kaggle zone
+  \node[box, text width=26mm] (data) {PASTIS dataset\\2,433 patches};
+  \node[hot, below=of data, text width=26mm] (train)
+       {\texttt{train\_semantic.py}\\U-TAE on GPU};
+  \node[box, below=of train, text width=26mm] (exp)
+       {\texttt{export\_samples.py}\\viewer bundles};
+  \draw[arr] (data) -- (train);
+  \draw[arr] (data.west) -- ++(-2.5mm,0) |- (exp.west);
+  \begin{scope}[on background layer]
+    \node[zone, fit=(data)(train)(exp), label={[zlabel]above:Kaggle (training)}] (kz) {};
+  \end{scope}
+  % --- artefacts
+  \node[box, right=12mm of train, text width=31mm, align=left] (art)
+       {\texttt{model.pth.tar} (best weights)\\\texttt{conf.json}, \texttt{test\_metrics.json}\\%
+        \texttt{*.npz} sample bundles};
+  \node[zlabel, above=1mm of art] {Artefacts (downloaded)};
+  \draw[arr] (train) -- (art);
+  \draw[arr] (exp.east) -| ($(art.south)+(-6mm,0)$);
+  % --- laptop zone
+  \node[hot, right=12mm of art, text width=29mm] (srv)
+       {FastAPI server\\\texttt{server.py}, \texttt{inference.py}\\U-TAE on CPU};
+  \node[box, above=of srv, text width=29mm] (spa) {Static page\\HTML / CSS / JS};
+  \node[box, below=of srv, text width=29mm] (tun) {Cloudflare quick tunnel\\\texttt{deploy/share.sh}};
+  \draw[arr] (art) -- (srv);
+  \draw[arr] (spa) -- (srv);
+  \draw[arr] (srv) -- (tun);
+  \begin{scope}[on background layer]
+    \node[zone, fit=(spa)(srv)(tun), label={[zlabel]above:Laptop (serving)}] (lz) {};
+  \end{scope}
+  % --- users
+  \node[box, right=17mm of srv, text width=17mm] (u1) {Browser\\(local)};
+  \node[box, right=17mm of tun, text width=17mm] (u2) {Browser\\(public link)};
+  \draw[arr, <->] (srv) -- node[above, font=\tiny]{JSON + PNG} (u1);
+  \draw[arr, <->] (tun) -- node[above, font=\tiny]{HTTPS} (u2);
+\end{tikzpicture}
+\caption{Deployment map. Training and sample export run once on a cloud GPU;
+the downloaded artefacts are all the laptop needs to serve the viewer locally
+or through a temporary public link.}
+\label{fig:deploy}
+\end{figure*}
+
+\begin{table}[t]
+\caption{Hardware and Software}
+\label{tab:stack}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright}X>{\raggedright\arraybackslash}p{19mm}@{}}
+\toprule
+Item & Details & Role \\
+\midrule
+Python, PyTorch & 3.13; 2.12 & Model, training \\
+uv & \texttt{pyproject.toml} + \texttt{uv.lock} & Pinned environment \\
+Kaggle notebook & Free cloud GPU \pending{GPU model of the baseline run} & Training \\
+FastAPI, Uvicorn & $\geq$0.115; $\geq$0.34 & Inference API \\
+Pillow & $\geq$11.0 & PNG map encoding \\
+HTML / CSS / JS & No framework, no build step & Viewer \\
+cloudflared & Quick tunnel & Public demo link \\
+Laptop & Intel Core i5-12450H CPU & Serving, timing \\
+Git & One main branch & Version control \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The system is deployed in six steps:
+\begin{enumerate}
+\item Install the pinned environment with \texttt{uv sync}.
+\item On Kaggle, train one split:
+\texttt{train\_semantic.py -{}-fold 1}.
+\item On Kaggle, export the viewer bundles with
+\texttt{export\_samples.py -{}-fold 1}.
+\item Download \texttt{results/} and the sample bundles to the laptop.
+\item Start the server: \texttt{webapp/server.py -{}-res\_dir results}.
+\item For a public link, run \texttt{deploy/share.sh}, which starts the
+server and the tunnel together.
+\end{enumerate}
+
+\subsection{MVP Scope}
+
+We treat the minimum viable product (MVP) as the experiment that answers the
+research questions, not only as a demonstration. Its scope was set with the
+MoSCoW method (Table~\ref{tab:moscow}). The MVP has three core modules:
+(1)~a \emph{training module} that loads PASTIS, trains U-TAE and logs metrics;
+(2)~an \emph{inference module} that loads a trained run and one patch and
+returns the maps; and (3)~a \emph{viewer module}, the API and the page that
+shows them. Table~\ref{tab:metrics} links each feature to the question it
+answers and the number that answers it.
+
+\begin{table}[t]
+\caption{MVP Scope (MoSCoW)}
+\label{tab:moscow}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Priority & Features \\
+\midrule
+Must & Crop map from a year of images; per-pixel confidence; date attention;
+prediction vs.\ ground truth and mistakes view \\
+Should & Per-crop statistics; temporary public demo link \\
+Could & Calibrated confidence (temperature scaling); field-level export
+(CSV, GeoJSON) \\
+Won't (this term) & Field-by-field instance separation (panoptic); live
+satellite download and cloud masking; user accounts; a new architecture \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\caption{From Feature to Measurement}
+\label{tab:metrics}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright}p{19mm}>{\raggedright}X>{\raggedright\arraybackslash}p{24mm}@{}}
+\toprule
+Feature & Question & Metric \\
+\midrule
+Crop map & How accurate? & OA, mIoU \\
+Each addition & Does it earn its place? (RQ1) & Change in mIoU, one at a time \\
+Loss weighting & How to reduce imbalance? (RQ2) & Per-class IoU \\
+Confidence map & How well does it find errors? (RQ3) & AUROC, ECE \\
+Viewer & Fast enough to use? & Seconds per patch \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Code Architecture}
+
+The code is organised so that each part has one job (Fig.~\ref{fig:classes}).
+The viewer reaches data through one door: \texttt{load\_sample} reads any
+\texttt{.npz} bundle, fills in stand-ins for missing fields and returns a list
+of warnings that the page shows to the user, never silently. Likewise,
+\texttt{load\_bundle} hides how a checkpoint is stored: it rebuilds the network
+from the saved configuration and returns a \texttt{ModelBundle}. The server
+never touches files or tensors directly; it only calls \texttt{predict} on a
+bundle and a sample. Large pixel data travels as $128\times128$ PNG images
+instead of JSON numbers, and every date's image is packed into one sprite
+sheet, so moving the date slider costs no extra requests. The repository is
+laid out as follows:
+{\footnotesize
+\begin{verbatim}
+src/              dataset, padding, model
+  backbones/      utae.py, ltae.py
+  learning/       metrics, augment, recipe
+train_semantic.py training entry point
+test_semantic.py  evaluation entry point
+webapp/           server.py, inference.py
+  static/         index.html, css/, js/
+tools/            reliability.py
+deploy/           share.sh (public link)
+\end{verbatim}
+}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1mm, y=1mm]
+  % ---- row 1 (top edges at y = 0)
+  \node[umlclass=25mm, anchor=north west] (ds) at (0,0) {\textbf{Pastis\_Dataset}
+     \nodepart{second}folder, folds, norm
+     \nodepart{third}+\,\_\_getitem\_\_(i)\\$\to$ (data, dates), target};
+  \node[umlclass=27mm, anchor=north west] (utae) at (38,0) {\textbf{UTAE}
+     \nodepart{second}encoder, decoder\\pad\_value = 0
+     \nodepart{third}+\,forward(x, dates)\\$\to$ scores, attention};
+  \node[umlclass=27mm, anchor=north west] (mb) at (86,0) {\textbf{ModelBundle}
+     \nodepart{second}model, config, meta
+     \nodepart{third}load\_bundle(res\_dir,\\\quad fold)};
+  \node[umlclass=38mm, anchor=north west] (api) at (128,0) {\textbf{FastAPI app}
+     (server.py)
+     \nodepart{second}GET /api/status\\GET /api/samples
+     \nodepart{third}POST /api/predict\\GET /api/map/\{token\}/\{layer\}.png};
+  % ---- row 2 (top edges at y = -27)
+  \node[umlclass=22mm, anchor=north west] (ltae) at (22,-27) {\textbf{LTAE2d}
+     \nodepart{second}16 heads,\\learned query
+     \nodepart{third}+\,forward(x, dates)};
+  \node[umlclass=27mm, anchor=north west] (agg) at (50,-27) {\textbf{Temporal\_Aggregator}
+     \nodepart{second}mode = att\_group
+     \nodepart{third}+\,forward(x, attn)};
+  \node[umlclass=27mm, anchor=north west] (smp) at (86,-27) {\textbf{Sample}
+     \nodepart{second}raw, dates, mean, std\\target, warnings
+     \nodepart{third}load\_sample(path)\\+\,normalised()};
+  \node[box, anchor=north west, text width=36mm] (pred) at (128,-29)
+     {\texttt{predict(bundle, sample)}\\$\to$ maps, statistics, attention};
+  % ---- relations
+  \draw[arr] (ds.east |- utae.text) -- node[above, font=\tiny]{batches}
+        (utae.west |- utae.text);
+  \draw[arr] (mb.west |- mb.text) -- node[above, font=\tiny]{holds}
+        (utae.east |- mb.text);
+  \draw[-{Diamond[open,length=2.5mm]}, thick, cNavy] (ltae.north) |-
+        ($(utae.south)+(-4mm,-3mm)$) -- ($(utae.south)+(-4mm,0)$);
+  \draw[-{Diamond[open,length=2.5mm]}, thick, cNavy] (agg.north) |-
+        ($(utae.south)+(4mm,-3mm)$) -- ($(utae.south)+(4mm,0)$);
+  \draw[arr] (api.south) -- node[right, font=\tiny]{calls} (pred.north);
+  \draw[arr] (pred.west) -- ++(-5mm,0) coordinate (j) |- (mb.east |- mb.text);
+  \draw[arr] (j) |- (smp.east |- smp.text);
+\end{tikzpicture}
+\caption{Core class design. Training (left) and serving (right) share the same
+\texttt{UTAE} class; the server reaches the model and the data only through
+\texttt{ModelBundle}, \texttt{Sample} and \texttt{predict}.}
+\label{fig:classes}
+\end{figure*}
+
+\subsection{Measurements}
+
+\emph{Accuracy.} For each class $c$, the intersection-over-union is
+\begin{equation}
+\mathrm{IoU}_c = \frac{TP_c}{TP_c + FP_c + FN_c},
+\end{equation}
+where $TP_c$, $FP_c$ and $FN_c$ count the pixels correctly labelled $c$,
+wrongly labelled $c$, and wrongly not labelled $c$. The mIoU is the mean of
+$\mathrm{IoU}_c$ over the 19 classes (18 crops and background; void
+excluded), so a rare crop counts as much as a common one. Overall accuracy
+(OA) is the share of all pixels labelled correctly, so it is dominated by
+common classes. Both are computed on the full test fold, in a fixed order:
+the published test loader shuffles and drops the last incomplete batch, which
+makes the score vary between runs, and we removed that.
+
+\emph{Ablation (RQ1, RQ2).} Each addition of Table~\ref{tab:additions} is
+switched on alone on top of the baseline, and its change in validation mIoU and
+per-class IoU is reported. The test fold is used once, for the final model.
+
+\emph{Confidence (RQ3).} A pixel's confidence is its highest class
+probability. AUROC measures how well confidence separates correct from wrong
+pixels (0.5 is chance, 1.0 is perfect). The expected calibration error (ECE)
+groups pixels into $M=15$ confidence bins $B_m$ and averages the gap between
+stated confidence and real accuracy \cite{guo2017calibration}:
+\begin{equation}
+\mathrm{ECE} = \sum_{m=1}^{M} \frac{|B_m|}{N}\,
+\bigl|\mathrm{acc}(B_m) - \mathrm{conf}(B_m)\bigr|.
+\end{equation}
+
+\emph{Speed.} We time the full \texttt{/api/predict} request, from upload to
+JSON response, for every sample bundle on the laptop CPU.
+
+% =============================================================================
+\section{Results}
+% =============================================================================
+
+\subsection{Reproduced Baseline}
+
+The baseline was trained on split~1 for 65 epochs with batch size~2 on a
+Kaggle GPU, at about 470~s of training and 75~s of validation per epoch.
+Validation mIoU peaked at 60.7 at epoch~57 (Fig.~\ref{fig:curve}). On the test
+fold, this checkpoint reaches 82.98\% OA and 59.64 mIoU
+(Table~\ref{tab:results}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=46mm,
+  xlabel={Epoch}, ylabel={mIoU},
+  xmin=1, xmax=65, ymin=10, ymax=70,
+  xtick={1,10,20,30,40,50,57,65},
+  tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  legend style={font=\tiny, at={(0.98,0.04)}, anchor=south east, draw=none,
+                fill=white, fill opacity=0.85, text opacity=1},
+  grid=major, grid style={cGrey!25},
+]
+\addplot[cNavy, thick] table[x=epoch, y=train_miou, col sep=comma]
+  {data/baseline_trainlog.csv};
+\addlegendentry{Train}
+\addplot[cAccent, thick] table[x=epoch, y=val_miou, col sep=comma]
+  {data/baseline_trainlog.csv};
+\addlegendentry{Validation}
+\addplot[cGrey, dashed, thick, domain=1:65] {63.1};
+\addlegendentry{Published, 5-fold mean \cite{garnot2021utae}}
+\addplot[only marks, mark=*, mark size=1.6pt, cAccent!70!black] coordinates {(57,60.75)};
+\node[font=\tiny, anchor=north, text=cAccent!70!black] at (axis cs:57,58.8) {60.7};
+\end{axis}
+\end{tikzpicture}
+\caption{Baseline training run (split 1, 65 epochs): train and validation mIoU
+per epoch. Data: \texttt{results/Fold\_1/trainlog.json}.}
+\label{fig:curve}
+\end{figure}
+
+Per-crop accuracy is very uneven (Fig.~\ref{fig:perclass}). Winter rapeseed
+(88.3 IoU), soft winter wheat (86.8) and corn (85.8) are recognised reliably.
+Six classes stay at or below 40.2 IoU, and potatoes, the rarest class with
+19,712 test pixels, are never predicted correctly (0.0). This is the problem
+RQ2 targets.
+
+\begin{figure}[t]
+\centering
+\pgfplotstableread[col sep=semicolon]{data/baseline_per_class_iou.dat}\perclass
+\begin{tikzpicture}
+\begin{axis}[
+  scale only axis, width=0.62\columnwidth, height=62mm,
+  xbar, bar width=2.2mm,
+  xmin=0, xmax=100,
+  xlabel={Test IoU (baseline)},
+  ytick=data, yticklabels from table={\perclass}{class},
+  y tick label style={font=\tiny}, x tick label style={font=\scriptsize},
+  label style={font=\scriptsize},
+  enlarge y limits=0.03,
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={xshift=0pt},
+  grid=major, grid style={cGrey!25}, ymajorgrids=false,
+]
+\addplot[fill=cAccent!70, draw=none]
+  table[x=iou, y=idx] {\perclass};
+\end{axis}
+\end{tikzpicture}
+\caption{Per-class test IoU of the reproduced baseline, from weakest (bottom)
+to strongest (top). Data:
+\texttt{results/Fold\_1/conf\_mat.pkl}; the mean of these 19 values is the
+59.64 mIoU of Table~\ref{tab:results}.}
+\label{fig:perclass}
+\end{figure}
+
+\subsection{Improved Run}
+
+An improved run, trained for 60 epochs on the same split with the cosine
+schedule and flip/rotation augmentation \pending{confirm which additions and
+batch size this run used}, reaches 85\% OA and 61 mIoU
+(Table~\ref{tab:results}). This is 2.0 OA points and 1.4 mIoU points above our
+baseline, 1.8 OA points above the published result, and 2.1 mIoU points below
+it. The parameter count is unchanged.
+
+\begin{table}[t]
+\caption{Results Compared with the Published U-TAE}
+\label{tab:results}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & U-TAE \cite{garnot2021utae} & Baseline (ours) & Improved (ours) \\
+\midrule
+Protocol & 5-fold mean & 1 split & 1 split \\
+Epochs & 100 & 65 & 60 \\
+Parameters & 1.09M & 1.09M & 1.09M \\
+OA (\%) & 83.2 & 82.98 & \textbf{85} \\
+mIoU & \textbf{63.1} & 59.64 & 61 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablation and Calibration}
+
+The one-at-a-time ablation of Table~\ref{tab:additions} (RQ1), the per-class
+effect of loss weighting (RQ2), and the AUROC and ECE of the confidence map
+(RQ3) have not been measured yet.
+\pending{ablation table; per-class IoU of the improved run; AUROC and ECE
+before and after temperature scaling}
+
+\subsection{Viewer and Deployment Checks}
+
+Fig.~\ref{fig:viewer} shows the viewer running the baseline on a laptop CPU.
+Prediction, ground truth, mistakes and image-only are one exclusive choice;
+the uncertainty layer is drawn on top of whichever is chosen. The right panel
+plots how much attention each date received. Table~\ref{tab:checks} lists the
+deployment checks. Over all 20 sample bundles (38 to 61 dates each), a full
+prediction request took 2.14~s on average (median 1.93~s, range
+1.77--2.79~s) on an Intel Core i5-12450H CPU.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/viewer_baseline.jpg}
+\caption{CropScope viewer running the baseline model on a laptop CPU: sample
+library and layers (left); prediction beside the true-colour image, with the
+date slider (centre); per-date attention and per-crop statistics (right). The
+top bar reads its numbers from \texttt{test\_metrics.json}.}
+\label{fig:viewer}
+\end{figure*}
+
+\begin{table}[t]
+\caption{Deployment Checks (Laptop CPU)}
+\label{tab:checks}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright}X>{\raggedright}p{26mm}l@{}}
+\toprule
+Test & Expected & Result \\
+\midrule
+Server starts and loads the run & 1,087,260 params on CPU & Pass \\
+\texttt{/api/status} & Model loaded, no error & Pass \\
+\texttt{/api/samples} & All bundles listed & Pass (20) \\
+\texttt{/api/predict}, every bundle & JSON with maps & Pass (20/20) \\
+Map PNGs (5 layers) & HTTP 200 & Pass \\
+Time per patch & Interactive & 2.14~s mean \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================================
+\section{Discussion}
+% =============================================================================
+
+\emph{RQ1: which techniques help.} The improved run shows that changing
+only the training, at the same 1,087,260 parameters, raised OA above the
+published value. mIoU did not follow: it gained 1.4 points over our baseline
+but stayed 2.1 points below the published 63.1. So the answer to RQ1 is,
+for now, ``partly'': we cannot yet say which addition earned its place,
+because the ablation has not been run.
+
+\emph{RQ2: reducing class imbalance.} OA and mIoU weigh classes differently. OA is
+dominated by background and meadow, which together make up over 60\% of the
+test pixels. mIoU gives every class the same weight. A model can therefore
+gain OA from common classes while a few rare classes, potatoes at 0.0 above
+all, keep mIoU down. This is exactly what the baseline per-class results show,
+and it is why the imbalance itself is the target of RQ2. The two methods we
+test are class-weighted loss, which makes mistakes on rare crops cost more,
+and focal loss \cite{lin2017focal}, which lowers the weight of easy pixels.
+Whether they reduce the imbalance without hurting the common crops can only be
+answered by the per-class ablation.
+
+\emph{RQ3: how far confidence can be trusted.} The second half of RQ3, how
+to show it, is already partly answered: the viewer shows a per-pixel
+confidence map and a mistakes view, at about 2~s per patch on a CPU. The first
+half, to what extent confidence matches the real errors, is still open: deep networks are known
+to be overconfident \cite{guo2017calibration}, which is why temperature
+scaling is part of the recipe and why AUROC and ECE must be measured before
+the map is presented as reliable.
+
+\emph{Comparison with others.} Our baseline is 3.5 mIoU below the published
+U-TAE. Fewer epochs (65 vs.\ 100) and a smaller batch (2 vs.\ 4) are likely
+causes. Newer models such as TSViT \cite{tarasiou2023tsvit} score higher, and
+TEA \cite{kang2026tea} suggests that training on shortened sequences helps
+U-TAE in particular; our temporal dropout tests a simpler form of that idea.
+
+\emph{Limits.} All our numbers come from one split, while the published
+results are a five-fold mean, so the comparison is indicative only. Each
+configuration was trained once, so run-to-run spread is unknown. The improved
+run's per-class scores are not yet available. PASTIS covers four regions of
+France in one season, so nothing here shows how the model transfers to Central
+Asia. The timing is from one laptop.
+
+% =============================================================================
+\section{Conclusion and Future Work}
+% =============================================================================
+
+We built CropScope, a reimplementation of U-TAE with exactly the published
+parameter count, a recipe of seven additions that can each be switched on
+alone, and a viewer that serves a crop map, its confidence and its date
+attention from a laptop CPU in about 2~s. On one PASTIS split, the reproduced
+baseline reaches 82.98\% OA and 59.64 mIoU, and an improved run reaches 85\%
+OA and 61 mIoU: above the published OA, below the published mIoU, with rare
+crops as the main gap.
+
+Next, we will (i) run the one-at-a-time ablation to answer RQ1; (ii) measure
+how far class-weighted and focal loss reduce the imbalance for RQ2; (iii) measure
+to what extent confidence matches errors (AUROC, ECE, before and after
+temperature scaling) for RQ3; and (iv) repeat the
+final recipe on all five folds to make the comparison with the published
+result fair.
+
+% =============================================================================
+\section*{Acknowledgment}
+The author thanks Dr.\ Eugene Castro, supervisor of the course
+Scientific Research and Communication (4-SRC-10-804), for guidance on this
+project. \pending{AI-assistance disclosure, if required by the course}
+
+% =============================================================================
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
