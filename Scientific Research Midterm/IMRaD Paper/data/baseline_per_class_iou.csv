@@ -1,0 +1,20 @@
+class,iou,test_pixels
+"Potatoes",0.0,19712
+"Sorghum",35.7,53295
+"Fruits, vegetables, flowers",35.9,81951
+"Leguminous fodder",37.6,133936
+"Orchard",40.0,74429
+"Mixed cereal",40.2,49537
+"Grapevine",49.7,219555
+"Winter triticale",51.8,53892
+"Spring barley",61.4,55308
+"Winter durum wheat",64.2,88551
+"Meadow",64.8,1487831
+"Sunflower",68.8,90899
+"Background",73.8,3221643
+"Winter barley",80.7,171711
+"Soybeans",82.2,71771
+"Beet",85.3,67567
+"Corn",85.8,620357
+"Soft winter wheat",86.8,580631
+"Winter rapeseed",88.3,157965
