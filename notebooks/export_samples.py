@@ -99,6 +99,11 @@ def export_one(root, meta, geo, pid, mean, std, out_dir, group):
         "group": np.int64(group["id"]),
         "group_label": group["label"],
     }
+    # Field outlines, for the field view and the declaration check. Each pixel
+    # holds the number of the field it belongs to (0 = no field).
+    inst_path = os.path.join(root, "INSTANCE_ANNOTATIONS", "INSTANCES_{}.npy".format(pid))
+    if os.path.exists(inst_path):
+        bundle["instances"] = np.load(inst_path).astype(np.uint16)
     if geo is not None:
         shape = geo.loc[pid, "geometry"]
         minx, miny, maxx, maxy = shape.bounds

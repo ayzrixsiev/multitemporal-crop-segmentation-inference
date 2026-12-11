@@ -953,3 +953,72 @@ table.crops tbody tr.is-solo td { background: var(--panel-3); }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Declaration check and field card (IMPROVEMENT_PLAN.md, Part D).
+   Status colours come from the tokens: --good, --accent (amber), --bad.
+   ───────────────────────────────────────────────────────────────────────── */
+.check-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }
+.check-count {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 7px;
+  padding: 9px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.check-count i { width: 9px; height: 9px; border-radius: 50%; grid-row: span 2; align-self: center; }
+.check-count b { font: 20px/1 var(--mono); font-weight: 500; }
+.check-count span { grid-column: 2; font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
+.check-count small { grid-column: 2; font-size: 11px; color: var(--ink-3); }
+.check-count.is-green i, .dot.is-green { background: var(--good); }
+.check-count.is-amber i, .dot.is-amber { background: var(--accent); }
+.check-count.is-red i, .dot.is-red { background: var(--bad); }
+.check-count.is-red b { color: var(--bad); }
+
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+
+.check-sim {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.check-sim b { font-weight: 500; color: var(--ink-3); }
+.check-sim input { accent-color: var(--accent); }
+
+.worklist { max-height: 220px; overflow-y: auto; }
+.worklist tr { cursor: pointer; }
+.worklist td:first-child { width: 18px; }
+
+.export-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.export-row a { text-decoration: none; }
+.export-row .hint { flex-basis: 100%; margin: 2px 0 0; }
+
+.status-note { margin-top: 10px; }
+.status-note.is-green { background: rgba(110,201,138,.12); border-color: rgba(110,201,138,.35); color: var(--ink); }
+.status-note.is-amber { background: var(--accent-soft); border-color: rgba(240,166,60,.4); color: var(--ink); }
+.status-note.is-red { background: rgba(229,107,92,.13); border-color: rgba(229,107,92,.45); color: var(--ink); }
+
+.kpi b span { overflow-wrap: anywhere; }
+
+.prob-bars { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 5px; }
+.prob-bars li {
+  display: grid;
+  grid-template-columns: 132px 1fr 52px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.prob-bars li.is-plausible { color: var(--ink); }
+.prob-bars .bar { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.prob-bars .bar i { display: block; height: 100%; background: var(--ink-3); }
+.prob-bars li.is-plausible .bar i { background: var(--accent); }
+.prob-bars b { font: 12px var(--mono); font-weight: 500; text-align: right; }
+.field-kpis .kpi b { font-size: 14px; line-height: 1.25; }

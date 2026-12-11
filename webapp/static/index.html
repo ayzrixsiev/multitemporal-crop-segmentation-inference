@@ -119,6 +119,34 @@
       <div class="chart heads" id="att-heads"></div>
     </section>
 
+    <section class="card" id="check-card" hidden>
+      <h2>Declaration check<span class="tag" id="check-tag"></span></h2>
+      <p class="hint" id="check-hint"></p>
+      <div class="check-counts" id="check-counts"></div>
+      <label class="check-sim">
+        <input type="checkbox" id="sim-toggle">
+        <span>Simulate false declarations <b id="sim-share">(20% of fields)</b></span>
+      </label>
+      <div class="notes" id="sim-result"></div>
+      <h3 class="sub">Work list for inspectors</h3>
+      <p class="hint">Red first, then amber; within each, larger fields the model
+         doubts more come first. Click a row to find the field.</p>
+      <div class="table-scroll worklist">
+        <table class="crops" id="work-table">
+          <thead><tr>
+            <th></th><th>Declared</th><th>Model says</th><th class="num">ha</th><th class="num">P(decl.)</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="export-row" id="export-row"></div>
+    </section>
+
+    <section class="card" id="field-card" hidden>
+      <h2>Field<span class="tag" id="field-tag"></span></h2>
+      <div id="field-body"></div>
+    </section>
+
     <section class="card">
       <h2>Crop breakdown</h2>
       <div class="table-scroll">

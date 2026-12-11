@@ -108,6 +108,10 @@ def load_bundle(res_dir, fold, device=None, weights=None):
         "test_metrics": _read_json(os.path.join(fold_dir, "test_metrics.json")),
         "trainlog": _read_json(os.path.join(fold_dir, "trainlog.json")),
         "checkpoint_epoch": state.get("epoch"),
+        # Written by tools/reliability.py: the temperature that makes the
+        # percentages honest, and the conformal cut-off for plausible crops.
+        "calibration": _read_json(os.path.join(fold_dir, "calibration.json")),
+        "reliability": _read_json(os.path.join(fold_dir, "reliability.json")),
     }
     return ModelBundle(model, conf, device, fold, res_dir, meta)
 
@@ -135,6 +139,7 @@ class Sample:
         self.tile = extra.get("tile")
         self.bounds = extra.get("bounds")
         self.polygon = extra.get("polygon")
+        self.instances = extra.get("instances")  # (H, W) field number, 0 = none
         self.ref_date = extra.get("ref_date", "2018-09-01")
         self.name = extra.get("name", "sample")
         self.warnings = list(extra.get("warnings", []))
@@ -194,6 +199,9 @@ def load_sample(path_or_bytes, name="sample", fallback_norm=None):
             val = _first_present(npz, key)
             if val is not None:
                 extra[key] = np.asarray(val).tolist()
+        inst = _first_present(npz, "instances", "parcel_ids")
+        if inst is not None:
+            extra["instances"] = np.asarray(inst).astype(np.int64)
     else:
         raw = np.load(handle)
         dates = mean = std = target = None
@@ -448,6 +456,161 @@ def encode_map(arr):
     return buf.getvalue()
 
 
+def encode_index_map(arr):
+    """Field numbers can pass 255, so they travel as RGB: number = R + 256 * G."""
+    arr = arr.astype(np.int64)
+    rgb = np.zeros(arr.shape + (3,), dtype=np.uint8)
+    rgb[..., 0] = arr % 256
+    rgb[..., 1] = (arr // 256) % 256
+    buf = io.BytesIO()
+    Image.fromarray(rgb, mode="RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------- #
+#  Fields: from a map of pixels to a list of farms (IMPROVEMENT_PLAN.md, Part D)
+# --------------------------------------------------------------------------- #
+
+# Without calibration.json there is no guarantee, so a plain cut-off is used and
+# the page says so.
+FALLBACK_CUTOFF = 0.10
+
+
+def field_layout(sample, pred):
+    """Field numbers for every pixel, and where they came from.
+
+    PASTIS ships the real parcel outlines (INSTANCES_<id>.npy). A bundle without
+    them falls back to connected blobs of one crop: of the ground truth when
+    there is one, otherwise of the prediction. That is a rough stand-in, and the
+    page is told so.
+    """
+    if sample.instances is not None:
+        return sample.instances.astype(np.int64), "parcel outlines from the dataset", None
+    base = sample.target if sample.target is not None else pred
+    ids = np.zeros(base.shape, dtype=np.int64)
+    nxt = 0
+    for c in np.unique(base):
+        if c == VOID_CLASS:
+            continue
+        labels, sizes = _label_components(base == c)
+        for k, size in enumerate(sizes, start=1):
+            if size >= 4:
+                nxt += 1
+                ids[labels == k] = nxt
+    warning = (
+        "This bundle has no field outlines, so fields are guessed as connected "
+        "areas of one crop. Re-export with notebooks/export_samples.py to get the "
+        "real parcels."
+    )
+    return ids, "connected areas (approximate)", warning
+
+
+def plausible(probs, qhat):
+    """Crops likely enough to be the real one; the top crop is always in."""
+    cut = (1.0 - qhat) if qhat is not None else FALLBACK_CUTOFF
+    keep = [int(c) for c in np.where(probs >= cut)[0] if c != VOID_CLASS]
+    top = int(np.argmax(probs))
+    if top not in keep:
+        keep.append(top)
+    return sorted(keep, key=lambda c: -probs[c])
+
+
+def check_status(declared, top, plausible_list):
+    """The traffic light. green: model agrees. amber: declared crop is still
+    plausible. red: declared crop is not even on the plausible list."""
+    if declared is None:
+        return None
+    if declared == top:
+        return "green"
+    if declared in plausible_list:
+        return "amber"
+    return "red"
+
+
+def compute_fields(probs, ids, truth, qhat, bounds=None):
+    """One row per field: declared crop, predicted crop, confidence, status.
+
+    probs: (20, H, W) class probabilities. A field's probabilities are the
+    average over its pixels, which is steadier than any single pixel. The
+    "declared" crop is the majority ground-truth label of the field: PASTIS's
+    labels *are* French farmers' declarations, so in this demo the ground truth
+    plays the part of the declaration file.
+    """
+    h, w = ids.shape
+    rows = []
+    for idx, fid in enumerate(sorted(int(f) for f in np.unique(ids) if f != 0), start=1):
+        mask = ids == fid
+        n_px = int(mask.sum())
+        mean = probs[:, mask].mean(axis=1).astype(np.float64)
+        mean[VOID_CLASS] = 0.0
+        mean = mean / max(mean.sum(), 1e-9)
+        top = int(np.argmax(mean))
+        declared = None
+        if truth is not None:
+            labels = truth[mask]
+            labels = labels[labels != VOID_CLASS]
+            if labels.size:
+                declared = int(np.bincount(labels, minlength=NUM_CLASSES).argmax())
+        plist = plausible(mean, qhat)
+        ys, xs = np.nonzero(mask)
+        row = {
+            "index": idx,
+            "field_id": fid,
+            "pixels": n_px,
+            "area_ha": round(n_px * PIXEL_AREA_HA, 2),
+            "predicted": top,
+            "confidence": round(float(mean[top]) * 100, 1),
+            "declared": declared,
+            "p_declared": round(float(mean[declared]) * 100, 1) if declared is not None else None,
+            "plausible": plist,
+            "status": check_status(declared, top, plist),
+            "probs": [round(float(v), 4) for v in mean],
+            "centre": [round(float(ys.mean()), 1), round(float(xs.mean()), 1)],
+        }
+        if bounds is not None:
+            s, w_, n, e = bounds
+            row["lonlat"] = [
+                round(w_ + (row["centre"][1] + 0.5) / w * (e - w_), 6),
+                round(n - (row["centre"][0] + 0.5) / h * (n - s), 6),
+            ]
+        rows.append(row)
+    return rows
+
+
+def fields_csv(rows, class_names):
+    name = lambda c: class_names[c] if c is not None else ""
+    out = ["field_id,area_ha,declared,predicted,confidence_pct,p_declared_pct,plausible,status"]
+    for r in rows:
+        out.append(
+            "{},{},{},{},{},{},{},{}".format(
+                r["field_id"], r["area_ha"], name(r["declared"]), name(r["predicted"]),
+                r["confidence"], "" if r["p_declared"] is None else r["p_declared"],
+                "|".join(name(c) for c in r["plausible"]), r["status"] or "",
+            )
+        )
+    return ("\n".join(out) + "\n").encode("utf-8")
+
+
+def fields_geojson(rows, class_names, patch_id=None):
+    """Field centres as points. The footprint is squared off to north, so the
+    positions are approximate (a few metres)."""
+    feats = []
+    for r in rows:
+        if "lonlat" not in r:
+            continue
+        feats.append({
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": r["lonlat"]},
+            "properties": {
+                "patch_id": patch_id, "field_id": r["field_id"], "area_ha": r["area_ha"],
+                "declared": class_names[r["declared"]] if r["declared"] is not None else None,
+                "predicted": class_names[r["predicted"]], "confidence_pct": r["confidence"],
+                "plausible": [class_names[c] for c in r["plausible"]], "status": r["status"],
+            },
+        })
+    return json.dumps({"type": "FeatureCollection", "features": feats}).encode("utf-8")
+
+
 # --------------------------------------------------------------------------- #
 #  The prediction itself
 # --------------------------------------------------------------------------- #
@@ -460,7 +623,12 @@ def predict(bundle, sample):
     d = torch.from_numpy(sample.dates).long().unsqueeze(0).to(bundle.device)
 
     logits, att = bundle.model(x, batch_positions=d, return_att=True)
-    probs = torch.softmax(logits, dim=1)[0]  # (20, H, W)
+    # Honest percentages: divide by the temperature that tools/reliability.py
+    # fitted on the validation fold. Without calibration.json, T = 1 (raw).
+    calib = bundle.meta.get("calibration") or {}
+    temperature = float(calib.get("temperature") or 1.0)
+    qhat = calib.get("qhat")
+    probs = torch.softmax(logits / temperature, dim=1)[0]  # (20, H, W)
     conf_t, pred_t = probs.max(dim=0)
 
     pred = pred_t.cpu().numpy().astype(np.uint8)
@@ -468,6 +636,26 @@ def predict(bundle, sample):
     truth = sample.target
 
     per_class, overall, cm = compute_stats(pred, conf, truth)
+
+    ids, field_source, field_warning = field_layout(sample, pred)
+    fields = compute_fields(probs.cpu().numpy(), ids, truth, qhat, sample.bounds)
+    index_map = np.zeros(ids.shape, dtype=np.int64)
+    for row in fields:
+        index_map[ids == row["field_id"]] = row["index"]
+    warnings = list(sample.warnings)
+    if field_warning:
+        warnings.append(field_warning)
+    fields_info = {
+        "source": field_source,
+        "declared_from": "ground truth (PASTIS labels are farmers' declarations)"
+        if truth is not None else None,
+        "temperature": temperature,
+        "calibrated": "temperature" in calib,
+        "rule": "conformal, {:.0f}% guarantee".format(100 * (1 - calib.get("alpha", 0.1)))
+        if qhat is not None
+        else "fixed {:.0f}% cut-off, no guarantee".format(100 * FALLBACK_CUTOFF),
+        "cutoff": round(1 - qhat, 4) if qhat is not None else FALLBACK_CUTOFF,
+    }
     ndvi = ndvi_map(sample.raw)
     scores, cloudy = cloud_flags(sample.raw)
 
@@ -499,14 +687,21 @@ def predict(bundle, sample):
         "attention_shape": list(att_space.shape[1:]),
         "bounds": sample.bounds,
         "polygon": sample.polygon,
-        "warnings": sample.warnings,
+        "warnings": warnings,
         "confusion": cm.tolist() if cm is not None else None,
+        "fields": fields,
+        "fields_info": fields_info,
     }
+
+    from webapp.pastis_meta import CLASS_NAMES
 
     maps = {
         "pred": encode_map(pred),
         "conf": encode_map(np.clip(conf * 255, 0, 255)),
         "sheet": render_sheet(sample.raw, ndvi),
+        "fieldmap": encode_index_map(index_map),
+        "fields.csv": fields_csv(fields, CLASS_NAMES),
+        "fields.geojson": fields_geojson(fields, CLASS_NAMES, payload["patch_id"]),
     }
     if truth is not None:
         maps["truth"] = encode_map(truth)

@@ -43,6 +43,13 @@ class SpatialAugment(tdata.Dataset):
         (data, dates), target = self.dataset[item]
         _require_single_tensor(data, dates, "SpatialAugment")
 
+        # Not upstream, for distillation: target may be (label, teacher), where
+        # teacher is (classes, H, W). Both must turn with the same random draw,
+        # or the teacher would describe a different picture than the label.
+        extra = None
+        if isinstance(target, (tuple, list)):
+            target, extra = target
+
         if target.dim() != 2:
             raise NotImplementedError(
                 "SpatialAugment only handles a semantic target of shape "
@@ -64,4 +71,6 @@ class SpatialAugment(tdata.Dataset):
         data = self._transform(data, hflip, vflip, k)
         target = self._transform(target, hflip, vflip, k)
 
+        if extra is not None:
+            return (data, dates), (target, self._transform(extra, hflip, vflip, k))
         return (data, dates), target

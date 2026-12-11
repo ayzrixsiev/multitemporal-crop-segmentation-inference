@@ -11,7 +11,7 @@
 %
 %  HONESTY RULE. Every number in this paper is one of: (a) published by others,
 %  with a citation; (b) measured from the files in ../../results/Fold_1/; or
-%  (c) the improved run reported on slide 10 of the midterm deck. Nothing
+%  (c) the exploratory run reported on slide 10 of the midterm deck. Nothing
 %  planned is written as done. Keep it that way.
 % =============================================================================
 \documentclass[conference]{IEEEtran}
@@ -98,14 +98,18 @@ across crops, and it gives no signal of where it is wrong. This paper presents
 CropScope: an independent PyTorch reimplementation of U-TAE with 1,087,260
 parameters, seven training and inference techniques that the original paper
 did not use, and a web viewer that shows each prediction together with its
-confidence and the dates the model relied on. On one PASTIS split, our
-reproduced baseline reaches 82.98\% overall accuracy and 59.64 mIoU, with
-per-crop scores ranging from 88.3 (winter rapeseed) to 0.0 (potatoes). An
-improved run reaches 85\% overall accuracy, 1.8 points above the published
-result, and 61 mIoU, which is still 2.1 points below it. The viewer returns a
-full prediction in about 2~s on a laptop CPU. The results suggest that training
-changes alone can raise overall accuracy at the same model size, and that rare
-crops are what holds mIoU back.
+confidence and the dates the model relied on. We also fix the experimental
+protocol that will answer the research questions: a seeded one-factor-at-a-time
+ablation, explicitly defined imbalance losses evaluated on rare, medium and
+common crop groups, and a validation-fitted calibration and error-detection
+test. On one PASTIS split, our reproduced baseline reaches 82.98\% overall
+accuracy and 59.64 mIoU, with per-crop scores ranging from 88.3 (winter
+rapeseed) to 0.0 (potatoes). An exploratory run that changed several settings
+at once reaches 85\% overall accuracy and 61 mIoU; it is reported for
+context only and not used to attribute gains. The viewer returns a full
+prediction in about 2~s on a laptop CPU. The core experiments for the three
+research questions are not finished, so this paper reports the problem, the
+protocol and the system, not answers.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -151,6 +155,11 @@ from satellite images in the Syrdarya region of Uzbekistan
 \cite{fao2026syrdarya}.
 \end{itemize}
 
+Central Asia is the long-term motivation, not the test bed. Every experiment
+in this paper uses PASTIS, which covers four regions of France in one season.
+Nothing here shows that the model transfers to Central Asian fields; that
+would need labelled data from the region and is left to future work.
+
 \subsection{Related Work}
 
 A \emph{satellite image time series} (SITS) is a stack of images of the same
@@ -184,12 +193,16 @@ accuracy.
 
 \subsection{Gap}
 
-U-TAE remains the best published model for its size, but three things
-separate it from a tool people can trust. First, its 2021 training recipe
-(Adam at a fixed learning rate, plain cross-entropy, no augmentation) has not
-been revisited. Second, its accuracy is very uneven across crops, and rare
-crops are the weakest. Third, it outputs one label per pixel with no
-indication of reliability, so a user cannot tell which fields to trust.
+U-TAE remains the best published model for its size, but three gaps
+separate it from a tool people can trust:
+\begin{enumerate}
+\item its 2021 training recipe (Adam at a fixed learning rate, plain
+cross-entropy, no augmentation) has not been revisited;
+\item its accuracy is very uneven across crops, and rare crops are the
+weakest;
+\item it outputs one label per pixel with no indication of reliability, so a
+user cannot tell which fields to trust.
+\end{enumerate}
 
 \subsection{Purpose and Research Questions}
 
@@ -199,8 +212,9 @@ value per pixel, and the dates the model relied on (Fig.~\ref{fig:overview}).
 It asks three research questions:
 \begin{itemize}
 \item \textbf{RQ1.} Which modern training techniques actually improve U-TAE?
-We add them one at a time to see which one earns its place. Target: the
-published 63.1 mIoU.
+We add them one at a time, against our own baseline on the same split and
+budget, to see which one earns its place. The published 63.1 mIoU is the
+target, compared fairly only once the final recipe is run on all five folds.
 \item \textbf{RQ2.} How can the severe class imbalance in PASTIS be
 reduced, so that rare crops are recognised without losing accuracy on common
 crops?
@@ -331,8 +345,9 @@ Flip / rotation augmentation & Fields shown mirrored and rotated: more
 variety from the same data & Implemented \\
 Temporal dropout & Random dates hidden in training: robust to cloudy or
 missing dates & Implemented \\
-Class-weighted focal loss \cite{lin2017focal} & Mistakes on rare crops cost
-more & Class weights only \\
+Imbalance-aware loss \cite{lin2017focal} & Three variants, defined in
+Eqs.~(\ref{eq:wce})--(\ref{eq:wfl}): class-weighted cross-entropy, focal, and
+class-weighted focal & Class weights only \\
 Mixed precision (AMP) \cite{micikevicius2018mixed} & Arithmetic in 16-bit
 numbers: faster training & Implemented \\
 Test-time augmentation & Average the predictions of 8 rotated and flipped
@@ -406,16 +421,19 @@ or through a temporary public link.}
 \label{tab:stack}
 \centering
 \footnotesize
-\begin{tabularx}{\columnwidth}{@{}l>{\raggedright}X>{\raggedright\arraybackslash}p{19mm}@{}}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{19mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{21mm}@{}}
 \toprule
-Item & Details & Role \\
+Item & Version / details & Role \\
 \midrule
-Python, PyTorch & 3.13; 2.12 & Model, training \\
-uv & \texttt{pyproject.toml} + \texttt{uv.lock} & Pinned environment \\
-Kaggle notebook & Free cloud GPU \pending{GPU model of the baseline run} & Training \\
-FastAPI, Uvicorn & $\geq$0.115; $\geq$0.34 & Inference API \\
-Pillow & $\geq$11.0 & PNG map encoding \\
-HTML / CSS / JS & No framework, no build step & Viewer \\
+Python & 3.13 & Language \\
+PyTorch & 2.12 & Model, training \\
+uv & \texttt{pyproject.toml}, \texttt{uv.lock} & Pinned environment \\
+Kaggle notebook & Free cloud GPU & Training \\
+FastAPI & 0.115 or newer & Inference API \\
+Uvicorn & 0.34 or newer & Web server \\
+Pillow & 11.0 or newer & PNG map encoding \\
+HTML, CSS, JS & No framework, no build step & Viewer \\
 cloudflared & Quick tunnel & Public demo link \\
 Laptop & Intel Core i5-12450H CPU & Serving, timing \\
 Git & One main branch & Version control \\
@@ -472,14 +490,15 @@ satellite download and cloud masking; user accounts; a new architecture \\
 \label{tab:metrics}
 \centering
 \footnotesize
-\begin{tabularx}{\columnwidth}{@{}>{\raggedright}p{19mm}>{\raggedright}X>{\raggedright\arraybackslash}p{24mm}@{}}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{17mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{29mm}@{}}
 \toprule
 Feature & Question & Metric \\
 \midrule
-Crop map & How accurate? & OA, mIoU \\
-Each addition & Does it earn its place? (RQ1) & Change in mIoU, one at a time \\
-Loss weighting & How to reduce imbalance? (RQ2) & Per-class IoU \\
-Confidence map & How well does it find errors? (RQ3) & AUROC, ECE \\
+Crop map & How accurate? & OA, mIoU, per-class IoU \\
+Each addition & Does it earn its place? (RQ1) & Change in val.\ mIoU vs.\ reference, mean $\pm$ s.d.\ over 3 seeds \\
+Loss weighting & Rare crops up, common crops kept? (RQ2) & Group mIoU (rare, medium, common); confusion matrix \\
+Confidence map & Does it point to errors? (RQ3) & AUROC, ECE, share of errors caught by the flag \\
 Viewer & Fast enough to use? & Seconds per patch \\
 \bottomrule
 \end{tabularx}
@@ -564,7 +583,8 @@ deploy/           share.sh (public link)
 
 \emph{Accuracy.} For each class $c$, the intersection-over-union is
 \begin{equation}
-\mathrm{IoU}_c = \frac{TP_c}{TP_c + FP_c + FN_c},
+\mathrm{IoU}_c = \frac{TP_c}{TP_c + FP_c + FN_c}
+\label{eq:iou}
 \end{equation}
 where $TP_c$, $FP_c$ and $FN_c$ count the pixels correctly labelled $c$,
 wrongly labelled $c$, and wrongly not labelled $c$. The mIoU is the mean of
@@ -575,22 +595,124 @@ common classes. Both are computed on the full test fold, in a fixed order:
 the published test loader shuffles and drops the last incomplete batch, which
 makes the score vary between runs, and we removed that.
 
-\emph{Ablation (RQ1, RQ2).} Each addition of Table~\ref{tab:additions} is
-switched on alone on top of the baseline, and its change in validation mIoU and
-per-class IoU is reported. The test fold is used once, for the final model.
-
-\emph{Confidence (RQ3).} A pixel's confidence is its highest class
-probability. AUROC measures how well confidence separates correct from wrong
-pixels (0.5 is chance, 1.0 is perfect). The expected calibration error (ECE)
-groups pixels into $M=15$ confidence bins $B_m$ and averages the gap between
-stated confidence and real accuracy \cite{guo2017calibration}:
-\begin{equation}
-\mathrm{ECE} = \sum_{m=1}^{M} \frac{|B_m|}{N}\,
-\bigl|\mathrm{acc}(B_m) - \mathrm{conf}(B_m)\bigr|.
-\end{equation}
-
 \emph{Speed.} We time the full \texttt{/api/predict} request, from upload to
 JSON response, for every sample bundle on the laptop CPU.
+
+\subsection{Experimental Protocol (RQ1)}
+
+Every run shares one fixed setting, so that the only difference between a run
+and the reference is the factor being tested: split~1, 65 epochs, the same
+batch size, the checkpoint with the best validation mIoU, and the test fold
+read once, after training, never for a choice. Because the existing baseline
+used batch size~2 while the published recipe uses~4, batch size is treated as
+a factor of its own: the baseline is re-run at batch size~4, and that run
+becomes the \emph{reference} for all additions. Each configuration is trained
+with three seeds (0, 1, 2) and reported as mean $\pm$ standard deviation, so
+run-to-run spread is measured instead of assumed. A change counts as a gain
+only if its mean improvement is larger than twice the larger of the two
+standard deviations.
+
+The ablation has three stages, and no stage starts before the previous one is
+finished:
+\begin{enumerate}
+\item \emph{Single factor.} Each training addition of
+Table~\ref{tab:additions} (AdamW with cosine warm-up, augmentation, temporal
+dropout, each loss variant, AMP) is switched on alone on top of the reference.
+The two inference-only additions (test-time augmentation and temperature
+scaling) need no retraining and are applied to the reference checkpoint.
+\item \emph{Combination.} The additions that pass stage~1 are added one by
+one, largest gain first; an addition is kept only if it still helps on top of
+the ones before it. This shows interactions that stage~1 cannot, e.g.\
+augmentation and temporal dropout both acting as regularisers.
+\item \emph{Five folds.} The final recipe and the reference are run on all
+five official PASTIS splits. Only this stage is compared with the published
+five-fold means (63.1 mIoU, 83.2\% OA \cite{garnot2021utae}).
+\end{enumerate}
+Every run stores its full configuration (additions, batch size, epochs, seed,
+GPU model), its validation mIoU, test OA, test mIoU, per-class IoU and
+confusion matrix, so any number in the paper can be traced to one run.
+
+\subsection{Imbalance Losses and Crop Groups (RQ2)}
+
+Let $p_{i,c}$ be the predicted probability of class $c$ at pixel $i$, $y_i$ its
+true class, and $P$ the set of non-void pixels in a batch. The class weight is
+the square root of the inverse pixel frequency $f_c$ of class $c$ in the
+training folds, rescaled so that the 19 scored classes have mean weight~1,
+with void at weight~0:
+\begin{equation}
+w_c = \frac{19\, f_c^{-1/2}}{\sum_{k=1}^{19} f_k^{-1/2}}
+\label{eq:weights}
+\end{equation}
+The square root keeps the weight of potatoes, the rarest class, from
+dominating the loss. The three variants are class-weighted cross-entropy (WCE),
+focal loss (FL) \cite{lin2017focal}, and class-weighted focal loss (WFL):
+\begin{align}
+\mathcal{L}_{\mathrm{WCE}} &= -\tfrac{1}{|P|}\textstyle\sum_{i\in P}
+  w_{y_i}\log p_{i,y_i} \label{eq:wce}\\
+\mathcal{L}_{\mathrm{FL}} &= -\tfrac{1}{|P|}\textstyle\sum_{i\in P}
+  (1-p_{i,y_i})^{\gamma}\log p_{i,y_i} \label{eq:fl}\\
+\mathcal{L}_{\mathrm{WFL}} &= -\tfrac{1}{|P|}\textstyle\sum_{i\in P}
+  w_{y_i}(1-p_{i,y_i})^{\gamma}\log p_{i,y_i} \label{eq:wfl}
+\end{align}
+with $\gamma=2$, the value recommended in \cite{lin2017focal}. Each variant is
+one stage-1 run.
+
+To test ``without losing accuracy on common crops'' directly, the 19 classes
+are ranked by training-fold pixel count and split into three fixed groups:
+\emph{rare} (the 6 smallest), \emph{medium} (the next 7) and \emph{common}
+(the 6 largest, which include background and meadow). For each run we report
+the mIoU of each group and its change against the reference. A loss variant
+helps RQ2 only if the rare-group mIoU rises by more than the seed spread while
+the common-group mIoU does not fall by more than the seed spread.
+
+To explain \emph{why} classes fail, not only how much, we inspect the
+row-normalised confusion matrix of the six weakest classes (where do potato
+pixels go?), and we bin test parcels by size (PASTIS gives a parcel identity
+per pixel) and by cloudiness, and report the error rate per bin. PASTIS has no
+cloud mask, so a date is counted as cloudy for a parcel when its mean blue-band
+(B2) reflectance is above a threshold, chosen once by visual inspection of
+training-fold images and reported with the results. Label noise cannot be measured directly; we
+inspect the misclassified potato parcels in the viewer and report what we see.
+
+\subsection{Confidence and Error Detection (RQ3)}
+
+Three confidence scores are compared, because the most common one may behave
+differently under class imbalance and on cloudy dates:
+\begin{itemize}
+\item \emph{maximum softmax probability} (MSP), $\max_c p_{i,c}$;
+\item \emph{normalised entropy}, $1 - H_i/\log 19$ with
+$H_i = -\sum_c p_{i,c}\log p_{i,c}$, which uses the whole distribution, not
+only the top class;
+\item \emph{temporal agreement}: the model is run 5 times, each time on a
+random half of the dates, and the score is the share of runs that agree with
+the full-year prediction.
+\end{itemize}
+Temperature scaling \cite{guo2017calibration} divides the class scores by one
+number $T$, fitted by minimising the negative log-likelihood on the
+validation fold. $T$ is then frozen, and only after that is the test fold
+scored, so no test information reaches the calibration.
+
+For each score we measure, on the test fold and before and after temperature
+scaling: AUROC, i.e.\ how well the score separates correct from wrong pixels
+(0.5 is chance, 1.0 is perfect); and the expected calibration error (ECE),
+which groups pixels into $M=15$ confidence bins $B_m$ and averages the gap
+between stated confidence and real accuracy \cite{guo2017calibration}:
+\begin{equation}
+\mathrm{ECE} = \sum_{m=1}^{M} \frac{|B_m|}{N}\,
+\bigl|\mathrm{acc}(B_m) - \mathrm{conf}(B_m)\bigr|
+\label{eq:ece}
+\end{equation}
+To test whether the viewer's uncertainty layer points at real mistakes, we
+choose on the validation fold the threshold that flags the 20\% least
+confident pixels, and report on the test fold the share of flagged pixels that
+are wrong and the share of all wrong pixels that are flagged. Both are also
+reported per crop group and for cloudy versus clear parcels.
+
+Whether the visualisation helps people is a separate question. A small
+task-based check is planned: a few participants mark the fields they believe
+are wrong on held-out patches, once with and once without the uncertainty
+layer, and we count the real errors they find. With so few participants it
+can only be indicative, and it is reported as such.
 
 % =============================================================================
 \section{Results}
@@ -611,8 +733,9 @@ fold, this checkpoint reaches 82.98\% OA and 59.64 mIoU
   width=\columnwidth, height=46mm,
   xlabel={Epoch}, ylabel={mIoU},
   xmin=1, xmax=65, ymin=10, ymax=70,
-  xtick={1,10,20,30,40,50,57,65},
+  xtick={1,10,20,30,40,50,65},
   tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  legend cell align=left,
   legend style={font=\tiny, at={(0.98,0.04)}, anchor=south east, draw=none,
                 fill=white, fill opacity=0.85, text opacity=1},
   grid=major, grid style={cGrey!25},
@@ -624,13 +747,16 @@ fold, this checkpoint reaches 82.98\% OA and 59.64 mIoU
   {data/baseline_trainlog.csv};
 \addlegendentry{Validation}
 \addplot[cGrey, dashed, thick, domain=1:65] {63.1};
-\addlegendentry{Published, 5-fold mean \cite{garnot2021utae}}
-\addplot[only marks, mark=*, mark size=1.6pt, cAccent!70!black] coordinates {(57,60.75)};
-\node[font=\tiny, anchor=north, text=cAccent!70!black] at (axis cs:57,58.8) {60.7};
+\addlegendentry{Published (5-fold mean)}
+\addplot[only marks, mark=*, mark size=1.6pt, cAccent!70!black, forget plot]
+  coordinates {(57,60.75)};
+\node[font=\tiny, anchor=north, fill=white, inner sep=1pt,
+      text=cAccent!70!black] at (axis cs:57,55.5) {best: 60.7, epoch 57};
 \end{axis}
 \end{tikzpicture}
 \caption{Baseline training run (split 1, 65 epochs): train and validation mIoU
-per epoch. Data: \texttt{results/Fold\_1/trainlog.json}.}
+per epoch. The dashed line is the published five-fold mean
+\cite{garnot2021utae}. Data: \texttt{results/Fold\_1/trainlog.json}.}
 \label{fig:curve}
 \end{figure}
 
@@ -645,15 +771,18 @@ RQ2 targets.
 \pgfplotstableread[col sep=semicolon]{data/baseline_per_class_iou.dat}\perclass
 \begin{tikzpicture}
 \begin{axis}[
-  scale only axis, width=0.62\columnwidth, height=62mm,
-  xbar, bar width=2.2mm,
+  scale only axis, width=0.56\columnwidth, height=70mm,
+  xbar, bar width=2.4mm,
   xmin=0, xmax=100,
   xlabel={Test IoU (baseline)},
   ytick=data, yticklabels from table={\perclass}{class},
-  y tick label style={font=\tiny}, x tick label style={font=\scriptsize},
+  y tick label style={font=\scriptsize, align=right},
+  x tick label style={font=\scriptsize},
   label style={font=\scriptsize},
   enlarge y limits=0.03,
-  nodes near coords, nodes near coords style={font=\tiny},
+  nodes near coords, nodes near coords style={font=\tiny,
+    /pgf/number format/fixed, /pgf/number format/fixed zerofill,
+    /pgf/number format/precision=1},
   every node near coord/.append style={xshift=0pt},
   grid=major, grid style={cGrey!25}, ymajorgrids=false,
 ]
@@ -668,14 +797,18 @@ to strongest (top). Data:
 \label{fig:perclass}
 \end{figure}
 
-\subsection{Improved Run}
+\subsection{Exploratory Run}
 
-An improved run, trained for 60 epochs on the same split with the cosine
-schedule and flip/rotation augmentation \pending{confirm which additions and
-batch size this run used}, reaches 85\% OA and 61 mIoU
-(Table~\ref{tab:results}). This is 2.0 OA points and 1.4 mIoU points above our
-baseline, 1.8 OA points above the published result, and 2.1 mIoU points below
-it. The parameter count is unchanged.
+Before the protocol in the Methods section was fixed, one exploratory run was trained
+for 60 epochs on the same split with the cosine schedule and flip/rotation
+augmentation. It reaches 85\% OA and 61 mIoU (Table~\ref{tab:results}), with
+the parameter count unchanged. Its full configuration (which other additions
+were on, and its batch size) was not stored with the run, and its numbers are
+known only to whole points. It also changes the epochs, the schedule and the
+augmentation at the same time. It therefore shows that training changes
+\emph{can} move OA, but it cannot say which change did, and it is not used as
+evidence for any research question. It will be replaced by the stage-1 and
+stage-2 runs.
 
 \begin{table}[t]
 \caption{Results Compared with the Published U-TAE}
@@ -684,24 +817,47 @@ it. The parameter count is unchanged.
 \footnotesize
 \begin{tabular}{@{}lccc@{}}
 \toprule
- & U-TAE \cite{garnot2021utae} & Baseline (ours) & Improved (ours) \\
+ & U-TAE \cite{garnot2021utae} & Baseline (ours) & Exploratory (ours) \\
 \midrule
 Protocol & 5-fold mean & 1 split & 1 split \\
 Epochs & 100 & 65 & 60 \\
 Parameters & 1.09M & 1.09M & 1.09M \\
-OA (\%) & 83.2 & 82.98 & \textbf{85} \\
-mIoU & \textbf{63.1} & 59.64 & 61 \\
+Batch size & 4 & 2 & not recorded \\
+OA (\%) & 83.2 & 82.98 & 85 \\
+mIoU & 63.1 & 59.64 & 61 \\
 \bottomrule
+\multicolumn{4}{@{}p{0.95\columnwidth}@{}}{\scriptsize One split is not
+directly comparable with a five-fold mean; the fair comparison is stage~3.}
 \end{tabular}
 \end{table}
 
-\subsection{Ablation and Calibration}
+\subsection{Status of the Core Experiments}
 
-The one-at-a-time ablation of Table~\ref{tab:additions} (RQ1), the per-class
-effect of loss weighting (RQ2), and the AUROC and ECE of the confidence map
-(RQ3) have not been measured yet.
-\pending{ablation table; per-class IoU of the improved run; AUROC and ECE
-before and after temperature scaling}
+None of the three research questions can be answered from the runs so far.
+Table~\ref{tab:status} lists what has been measured and what is still needed
+for each.
+
+\begin{table}[t]
+\caption{What Is Measured and What Is Still Needed}
+\label{tab:status}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{7mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+RQ & Measured so far & Still needed \\
+\midrule
+RQ1 & Baseline (1 seed); one exploratory run with several changes at once &
+Reference at batch size 4; stage-1 runs, 3 seeds each; stage~2; stage~3 on
+five folds \\
+RQ2 & Baseline per-class IoU (Fig.~\ref{fig:perclass}) & WCE, FL and WFL runs;
+group mIoU; confusion, parcel-size and cloud analysis \\
+RQ3 & Viewer shows confidence and mistakes; 2.14~s per patch & AUROC, ECE
+and flag precision/recall for 3 scores, before and after temperature scaling;
+user check \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Viewer and Deployment Checks}
 
@@ -746,42 +902,53 @@ Time per patch & Interactive & 2.14~s mean \\
 \section{Discussion}
 % =============================================================================
 
-\emph{RQ1: which techniques help.} The improved run shows that changing
-only the training, at the same 1,087,260 parameters, raised OA above the
-published value. mIoU did not follow: it gained 1.4 points over our baseline
-but stayed 2.1 points below the published 63.1. So the answer to RQ1 is,
-for now, ``partly'': we cannot yet say which addition earned its place,
-because the ablation has not been run.
+\emph{RQ1: which techniques help. Not yet answered.} The exploratory run
+reached 85\% OA and 61 mIoU at the same 1,087,260 parameters, which shows
+that training changes can move the score. It cannot show which change did,
+because it changed several settings at once, ran once, and its configuration
+was not recorded. Nor can it explain why mIoU stays below the published 63.1
+while OA is above 83.2. The seeded single-factor runs of stage~1 are what will
+answer RQ1.
 
-\emph{RQ2: reducing class imbalance.} OA and mIoU weigh classes differently. OA is
-dominated by background and meadow, which together make up over 60\% of the
-test pixels. mIoU gives every class the same weight. A model can therefore
-gain OA from common classes while a few rare classes, potatoes at 0.0 above
-all, keep mIoU down. This is exactly what the baseline per-class results show,
-and it is why the imbalance itself is the target of RQ2. The two methods we
-test are class-weighted loss, which makes mistakes on rare crops cost more,
-and focal loss \cite{lin2017focal}, which lowers the weight of easy pixels.
-Whether they reduce the imbalance without hurting the common crops can only be
-answered by the per-class ablation.
+\emph{RQ2: reducing class imbalance. Problem shown, not yet answered.} OA
+and mIoU weigh classes differently. Background and meadow alone make up
+64.5\% of the test pixels, so they dominate OA, while mIoU gives every class
+the same weight. A model can therefore gain OA from common classes while a
+few rare classes, potatoes at 0.0 above all, keep mIoU down; this is what the
+baseline per-class results show. Whether WCE, FL or WFL lift the rare group
+without lowering the common group is decided by the group comparison of the
+Methods section, not by reading the bar chart. Why potatoes fail entirely
+(scarcity, small parcels, clouds or label noise) is likewise still open; the
+confusion, parcel-size and cloud analyses are designed to separate these
+causes.
 
-\emph{RQ3: how far confidence can be trusted.} The second half of RQ3, how
-to show it, is already partly answered: the viewer shows a per-pixel
-confidence map and a mistakes view, at about 2~s per patch on a CPU. The first
-half, to what extent confidence matches the real errors, is still open: deep networks are known
-to be overconfident \cite{guo2017calibration}, which is why temperature
-scaling is part of the recipe and why AUROC and ECE must be measured before
-the map is presented as reliable.
+\emph{RQ3: how far confidence can be trusted. Partly shown.} The display
+side is demonstrated: the viewer shows a per-pixel confidence map and a
+mistakes view at about 2~s per patch on a CPU. Whether confidence matches the
+real errors is still open. Deep networks are known to be overconfident
+\cite{guo2017calibration}, so the map should not be presented as reliable
+until AUROC, ECE and the flag precision and recall have been measured, and
+whether the display actually helps users is a separate, later check.
 
 \emph{Comparison with others.} Our baseline is 3.5 mIoU below the published
 U-TAE. Fewer epochs (65 vs.\ 100) and a smaller batch (2 vs.\ 4) are likely
-causes. Newer models such as TSViT \cite{tarasiou2023tsvit} score higher, and
-TEA \cite{kang2026tea} suggests that training on shortened sequences helps
-U-TAE in particular; our temporal dropout tests a simpler form of that idea.
+causes; batch size 2 also makes each gradient step noisier. Re-running the
+reference at batch size 4 tests the batch-size part of this gap directly.
+Newer models such as TSViT \cite{tarasiou2023tsvit} score higher, and TEA
+\cite{kang2026tea} suggests that training on shortened sequences helps U-TAE
+in particular; our temporal dropout tests a simpler form of that idea.
+
+\emph{Clouds.} About 28\% of the images are at least partly cloudy and are
+not masked, as in \cite{garnot2021utae}. Temporal attention and temporal
+dropout should let the model look past cloudy dates, but this is an
+assumption until the cloud-binned error rates and confidence scores are
+measured.
 
 \emph{Limits.} All our numbers come from one split, while the published
-results are a five-fold mean, so the comparison is indicative only. Each
-configuration was trained once, so run-to-run spread is unknown. The improved
-run's per-class scores are not yet available. PASTIS covers four regions of
+results are a five-fold mean, so the comparison is indicative until stage~3.
+Each configuration so far was trained once, so run-to-run spread is not yet
+known. Testing additions one at a time misses interactions; stage~2 covers
+only those between additions that pass stage~1. PASTIS covers four regions of
 France in one season, so nothing here shows how the model transfers to Central
 Asia. The timing is from one laptop.
 
@@ -790,19 +957,25 @@ Asia. The timing is from one laptop.
 % =============================================================================
 
 We built CropScope, a reimplementation of U-TAE with exactly the published
-parameter count, a recipe of seven additions that can each be switched on
-alone, and a viewer that serves a crop map, its confidence and its date
-attention from a laptop CPU in about 2~s. On one PASTIS split, the reproduced
-baseline reaches 82.98\% OA and 59.64 mIoU, and an improved run reaches 85\%
-OA and 61 mIoU: above the published OA, below the published mIoU, with rare
-crops as the main gap.
+parameter count, seven additions that can each be switched on alone, and a
+viewer that serves a crop map, its confidence and its date attention from a
+laptop CPU in about 2~s. On one PASTIS split, the reproduced baseline reaches
+82.98\% OA and 59.64 mIoU, with per-class IoU from 88.3 down to 0.0. The
+research questions are set up and their protocol is fixed, but they are not
+yet answered.
 
-Next, we will (i) run the one-at-a-time ablation to answer RQ1; (ii) measure
-how far class-weighted and focal loss reduce the imbalance for RQ2; (iii) measure
-to what extent confidence matches errors (AUROC, ECE, before and after
-temperature scaling) for RQ3; and (iv) repeat the
-final recipe on all five folds to make the comparison with the published
-result fair.
+The next steps, in order, are:
+(i)~fix the protocol and finish the ablation: the batch-size-4 reference and
+the stage-1 runs on split~1, three seeds each, with every hyperparameter
+recorded (RQ1);
+(ii)~run the three imbalance losses of Eqs.~(\ref{eq:wce})--(\ref{eq:wfl}) and
+report rare, medium and common group mIoU, plus the confusion and error-driver
+analysis (RQ2);
+(iii)~measure AUROC, 15-bin ECE and flag precision and recall for the three
+confidence scores, before and after temperature scaling fitted on the
+validation fold (RQ3);
+(iv)~run the settled recipe on all five PASTIS folds for a fair comparison
+with the published 63.1 mIoU and 83.2\% OA.
 
 % =============================================================================
 \section*{Acknowledgment}

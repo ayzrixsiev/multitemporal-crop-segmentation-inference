@@ -30,6 +30,25 @@ export function loadImage(url) {
   });
 }
 
+/** Field numbers travel as RGB (number = R + 256 * G), since they can pass 255. */
+export function toIndexArray(img, w = SIZE, h = SIZE) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const src = ctx.getImageData(0, 0, w, h).data;
+  const out = new Uint16Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = src[i * 4] + 256 * src[i * 4 + 1];
+  return out;
+}
+
+/** A colour defined in app.css, so the check colours follow the theme. */
+function cssColor(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return hexToRgb(v && v.startsWith("#") ? v : fallback);
+}
+
 /** Pull the grey value out of every pixel of a single-channel PNG. */
 export function toGrayArray(img, w = SIZE, h = SIZE) {
   const c = document.createElement("canvas");
@@ -72,10 +91,27 @@ export class Viewer {
       compare: true,
       grid: false,
       wipe: 0.5,
-      mode: "pred", // pred | truth | error | none
+      mode: "pred", // pred | truth | error | fields | check | none
       uncertainty: false,
+      selected: 0, // field index clicked in the field views, 0 = none
     };
     this.data = null;
+    // Per field index (1..n): its predicted crop and its check status
+    // (0 none, 1 green, 2 amber, 3 red). Filled by setFields().
+    this.fieldClass = new Uint8Array(1);
+    this.fieldStatus = new Uint8Array(1);
+    this.statusRgb = [
+      null,
+      cssColor("--good", "#6ec98a"),
+      cssColor("--accent", "#f0a63c"),
+      cssColor("--bad", "#e56b5c"),
+    ];
+  }
+
+  setFields(fieldClass, fieldStatus) {
+    this.fieldClass = fieldClass;
+    this.fieldStatus = fieldStatus;
+    this.draw();
   }
 
   /** Hand over one prediction: the sprite sheet plus every 128x128 map. */
@@ -116,12 +152,43 @@ export class Viewer {
 
     const labels = s.mode === "pred" ? d.pred : s.mode === "truth" ? d.truth : null;
     const errorView = s.mode === "error" && d.error && d.pred && d.truth;
+    const fieldView = (s.mode === "fields" || s.mode === "check") && d.fieldIdx;
+    const fid = d.fieldIdx;
 
     for (let i = 0; i < SIZE * SIZE; i++) {
       const o = i * 4;
       let r = px[o], g = px[o + 1], b = px[o + 2];
 
-      if (labels) {
+      if (fieldView) {
+        // One colour per field: its crop (Fields) or its traffic light
+        // (Declaration check). Field edges are drawn dark, the clicked field
+        // light, so the parcels read as parcels and not as a pixel cloud.
+        const f = fid[i];
+        if (f) {
+          const x = i % SIZE, y = (i / SIZE) | 0;
+          const edge =
+            (x + 1 < SIZE && fid[i + 1] !== f) || (y + 1 < SIZE && fid[i + SIZE] !== f) ||
+            (x > 0 && fid[i - 1] !== f) || (y > 0 && fid[i - SIZE] !== f);
+          let col = null;
+          if (s.mode === "fields") {
+            const cls = this.fieldClass[f];
+            if (s.solo === null || s.solo === cls) col = this.palette[cls];
+          } else {
+            col = this.statusRgb[this.fieldStatus[f]] || null;
+          }
+          if (col) {
+            r = r + (col[0] - r) * alpha;
+            g = g + (col[1] - g) * alpha;
+            b = b + (col[2] - b) * alpha;
+          }
+          if (edge) {
+            const sel = s.selected === f;
+            const [er, eg, eb] = sel ? [255, 255, 255] : [12, 18, 24];
+            const a = sel ? 0.95 : 0.55;
+            r = r + (er - r) * a; g = g + (eg - g) * a; b = b + (eb - b) * a;
+          }
+        }
+      } else if (labels) {
         const cls = labels[i];
         const visible = s.solo === null || s.solo === cls;
         if (visible && cls < this.palette.length) {
@@ -212,6 +279,7 @@ export class Viewer {
       pred: d.pred ? d.pred[i] : null,
       truth: d.truth ? d.truth[i] : null,
       conf: d.conf ? d.conf[i] / 255 : null,
+      field: d.fieldIdx ? d.fieldIdx[i] : 0,
       metres: [x * 10, y * 10],
     };
   }

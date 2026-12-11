@@ -1,0 +1,423 @@
+% CropScope progress report. Build: tectonic progress_report.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular,
+  BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular,
+  BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage{unicode-math}
+\setmathfont{texgyretermes-math.otf}
+
+\usepackage[margin=2.2cm, top=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{pgfplotstable}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{cNavy}{HTML}{1F2F4D}
+\definecolor{cAccent}{HTML}{C77700}
+\definecolor{cGrey}{HTML}{8A8F99}
+\definecolor{cLight}{HTML}{EEF1F6}
+\definecolor{cDone}{HTML}{2E7D4F}
+\definecolor{cProg}{HTML}{C77700}
+\definecolor{cPlan}{HTML}{6B7280}
+
+\newcommand{\stat}[2]{{\sffamily\scriptsize\bfseries\textcolor{#1}{#2}}}
+\newcommand{\done}{\stat{cDone}{DONE}}
+\newcommand{\prog}{\stat{cProg}{IN PROGRESS}}
+\newcommand{\plan}{\stat{cPlan}{NOT STARTED}}
+
+\titleformat{\section}{\sffamily\large\bfseries\color{cNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\sffamily\normalsize\bfseries\color{cNavy}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlist{itemsep=2pt, topsep=3pt, leftmargin=1.3em}
+\captionsetup{font=small, labelfont={bf,sf}, labelsep=period}
+\renewcommand{\arraystretch}{1.18}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\sffamily\scriptsize\color{cGrey}CropScope: progress report}
+\fancyfoot[R]{\sffamily\scriptsize\color{cGrey}\thepage}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title block
+{\sffamily
+{\color{cAccent}\small\bfseries PROGRESS REPORT}\par\vspace{2pt}
+{\color{cNavy}\LARGE\bfseries CropScope}\par\vspace{2pt}
+{\color{cNavy}\large Crop-type mapping from Sentinel-2 image time series\\with a small temporal attention network}\par\vspace{8pt}
+{\small Aziz Rixsiev \quad$\cdot$\quad Student ID 230849 \quad$\cdot$\quad Team Space Eye\\
+Central Asian University, BSc Computer Science}\par}
+\vspace{4pt}
+{\color{cAccent}\rule{\linewidth}{1.2pt}}
+
+% ---------------------------------------------------------------- 1
+\section{Summary}
+
+Since the midterm I have finished everything in CropScope that does not depend on new
+training runs, and written the code for the parts that do. The rebuilt U-TAE model, its
+baseline run and the web viewer are complete. The training improvements, the
+teacher--student pipeline and the reliability tools are written and run from start to end
+on a small synthetic copy of PASTIS, but none of them has been trained on the real dataset
+yet, so this report contains no new accuracy numbers.
+
+The biggest change is to the direction of the project. Reading two 2026 papers closely, TEA and MAESTRO,
+showed me that the most interesting question is not which training trick adds half a point.
+It is how much of a large, expensive model's knowledge can be moved into a model small
+enough for a student to train and for an office to run on an ordinary computer. The project is
+now built around that question.
+
+% ---------------------------------------------------------------- 2
+\section{Where the project stood at the midterm}
+
+\begin{itemize}
+\item \textbf{Model.} U-TAE \cite{utae} reimplemented file by file in PyTorch and checked
+against the authors' code. It has 1,087,260 trainable parameters, the same as the paper.
+\item \textbf{Baseline.} Trained on PASTIS split 1 (folds 1--3 train, 4 validation, 5 test)
+for 65 epochs with batch size 2: \textbf{82.98\% overall accuracy, 59.64 mIoU}. The
+published figure is 63.1 mIoU, but that is a five-fold mean with batch size 4 and 100 epochs,
+so the two are not directly comparable.
+\item \textbf{Exploratory run.} 60 epochs with a cosine learning-rate schedule and
+flip/rotation augmentation reached 85\% accuracy and 61 mIoU. Several settings changed at
+once and the full configuration was not saved, so it shows that training changes can help
+but not which one did.
+\item \textbf{Research questions.} RQ1: which modern training techniques improve U-TAE?
+RQ2: can rare crops be recognised without losing the common ones? RQ3: does the model's
+confidence point to its real mistakes, and can the viewer show this?
+\end{itemize}
+
+Figure~\ref{fig:perclass} is the result that shaped most of the later work. Accuracy is very
+uneven between crops. Background and meadow make up 64.5\% of the test pixels, so they drive
+overall accuracy, while potatoes are never predicted correctly at all.
+
+\begin{figure}[h]
+\centering
+\pgfplotstableread[col sep=semicolon]{data/baseline_per_class_iou.dat}\perclass
+\begin{tikzpicture}
+\begin{axis}[
+  scale only axis, width=0.62\linewidth, height=54mm,
+  xbar, bar width=2.1mm, xmin=0, xmax=100,
+  xlabel={Test IoU, baseline (\%)},
+  ytick=data, yticklabels from table={\perclass}{class},
+  y tick label style={font=\scriptsize}, x tick label style={font=\scriptsize},
+  label style={font=\scriptsize}, enlarge y limits=0.03,
+  nodes near coords, nodes near coords style={font=\tiny,
+    /pgf/number format/fixed, /pgf/number format/fixed zerofill,
+    /pgf/number format/precision=1},
+  axis line style={cGrey}, major tick style={cGrey},
+  xmajorgrids, grid style={cGrey!25},
+]
+\addplot[fill=cNavy!80, draw=none] table[x=iou, y=idx] {\perclass};
+\end{axis}
+\end{tikzpicture}
+\caption{Per-crop test IoU of the baseline (split 1). The mean of these 19 values is the
+59.64 mIoU.}
+\label{fig:perclass}
+\end{figure}
+
+% ---------------------------------------------------------------- 3
+\section{Work packages and status}
+
+Each work package ends in one result that can be checked. ``Done'' means finished and
+verified. ``In progress'' means started, with the missing part named. ``Not started'' means
+exactly that.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{36mm}>{\raggedright}X>{\raggedright\arraybackslash}p{23mm}@{}}
+\toprule
+\textbf{Work package} & \textbf{Result, or what is missing} & \textbf{Status} \\
+\midrule
+WP1 Problem and literature & Need, related work and research questions written up in the IMRaD paper & \done \\
+WP2 Baseline model & U-TAE rebuilt and trained; 82.98\% / 59.64 mIoU on split 1 & \done \\
+WP3 Audit of the original code & Five problems found and fixed (Section~\ref{sec:audit}) & \done \\
+WP4 Viewer & Crop map, confidence, mistakes and date attention; about 2\,s per patch on a laptop CPU & \done \\
+WP5 Review of 2026 work & TEA and MAESTRO read in detail; findings in Sections~\ref{sec:tea} and \ref{sec:maestro} & \done \\
+WP6 Architecture review & Three changes proposed and costed, one idea rejected (Section~\ref{sec:arch}) & \done \\
+\midrule
+WP7 Training recipe & AdamW, warm-up, random date subsets, weight averaging, mixed precision, gradient clipping, class weights: written and tested on synthetic data. Missing: runs on PASTIS, and a focal loss for RQ2 & \prog \\
+WP8 Teacher model (MAESTRO) & Data links, split check and notebook done. Missing: the input adapter, the timing test, fine-tuning & \prog \\
+WP9 Teacher $\to$ student & Saving teacher answers and the distillation loss written and tested on synthetic data. Waits for WP8 & \prog \\
+WP10 Trust and calibration & Error-detection curves, temperature scaling and a per-field list of plausible crops written. Missing: measurement on the test fold & \prog \\
+WP11 Checking tool & Field view, declaration check, simulation, work list and CSV/GeoJSON export work in the viewer. Missing: real field outlines in the sample files & \prog \\
+\midrule
+WP12 Proposed model changes & Two-level attention, cloud score, heat-based time & \plan \\
+WP13 Final evaluation & Results table, five-fold evaluation, final paper & \plan \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ---------------------------------------------------------------- 4
+\section{What was done since the midterm}
+
+\subsection{Audit of the original code}
+\label{sec:audit}
+
+Copying the authors' code line by line meant I read all of it, and five things turned out to
+be wrong or missing. All are fixed in CropScope and marked in the code as differences from the
+original.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Problem in the original} & \textbf{Effect} \\
+\midrule
+The test loader shuffles and drops the last incomplete batch & Whenever the test fold does not divide evenly by the batch size, up to batch size minus one patches are skipped at random and the score changes between runs \\
+The number of data-loading workers is read from the command line but never used & Data is loaded on one core, which is the slowest part of training \\
+The confusion matrix is a tensor on GPU and an array on CPU & Testing crashes when run without a GPU \\
+No way to continue a stopped run & A long run that is interrupted is lost \\
+A deprecated PyTorch call in the batching code & Thousands of warning lines per epoch hide real errors \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Architecture review}
+\label{sec:arch}
+
+U-TAE shrinks each image three times, from $128\times128$ to $16\times16$, and decides only at
+that smallest size which dates matter for each pixel. The answer is then stretched back up and
+reused at every larger size. I looked at where this design loses information and what it would
+cost to fix. None of these changes has been trained, so they are proposals, not results.
+
+\begin{itemize}
+\item \textbf{Time is decided on a coarse grid.} One cell of the $16\times16$ grid covers
+$8\times8$ pixels, or 80\,m by 80\,m on the ground. Two small neighbouring fields with
+different crops share one ``which dates matter'' answer. \emph{Proposal:} a second attention
+block at $32\times32$ (40\,m cells). I counted its cost: 49,984 extra parameters, which brings
+the model to 1,137,244 (+4.6\%).
+\item \textbf{Clouds are handled only indirectly.} About 28\% of PASTIS images have some cloud
+and no cloud mask is supplied \cite{utae}. The model already learns to look away from them:
+the U-TAE authors report that cloudy images get 58\% less attention on average. \emph{Proposal:}
+compute a cloud score for each date from the image itself (clouds are bright in the blue band
+and, unlike snow, also bright in short-wave infrared) and subtract it, times a learned weight
+that starts at zero, from the attention score. Training then starts exactly as plain U-TAE.
+Because the model already does part of this, I expect only a small gain.
+\item \textbf{Time is counted in calendar days.} PASTIS covers four regions of France with
+different climates, and the same crop ripens earlier where it is warmer. \emph{Proposal:}
+replace ``days since 1 September'' with accumulated heat, so that the same growth stage gets
+the same time value in every region. It needs free weather data and matters most when moving
+the model to a new country.
+\item \textbf{Rejected:} giving every pixel its own question to the attention layer. In L-TAE
+\cite{ltae} all pixels share one learned question per head. That is exactly what keeps the
+model small and fast, so changing it would undo the reason U-TAE was chosen.
+\end{itemize}
+
+The architecture itself is left unchanged, so every comparison measures training alone and the
+parameter count stays at 1,087,260.
+
+\subsection{Reading TEA}
+\label{sec:tea}
+
+TEA \cite{tea} (January 2026, preprint) trains a \emph{student} on randomly shortened pieces
+of the year while a \emph{teacher} sees the full year, and the student is pushed to match the
+teacher. The teacher is not trained on its own: its weights are a slow running average of the
+student's. For an unchanged U-TAE it reports 61.40 $\to$ 63.09 mIoU on the full year, and
+3.15 $\to$ 10.96 when only the first 10\% of dates are kept. Reading it closely, I noted four
+limits:
+
+\begin{enumerate}
+\item \textbf{The breakdown is for another model.} TEA's ablation, which switches its parts on
+one at a time, is run on TSViT, not U-TAE. On TSViT, random date cutting alone gives 14.28 of
+the 17.61-point gain in the score averaged over sequence lengths, but only 1.00 of the
+2.69-point gain on the full year. For U-TAE only the total is given, so which part
+helps it is still an open question.
+\item \textbf{Only one kind of missing data is tested.} At test time sequences are always cut
+from the start, keeping the first dates. That simulates an early-season forecast, not dates
+lost to cloud in the middle of the season.
+\item \textbf{One fold, no spread.} Results are on fold 1 only and each number comes from one
+run, so it is not possible to tell whether a 1.7-point gain is larger than run-to-run noise.
+\item \textbf{Heavy compute.} Training used 8 A100 GPUs with batch size 128.
+\end{enumerate}
+
+What CropScope keeps from TEA is the cheap part: random date subsets and a running-average
+teacher (both written, flags \texttt{-{}-temporal\_subsample} and \texttt{-{}-self\_distill}).
+What it changes is the teacher, described next.
+
+\subsection{Reading MAESTRO}
+\label{sec:maestro}
+
+MAESTRO \cite{maestro} (WACV 2026) is a \emph{foundation model}: before it saw any crop labels,
+it was trained to fill in hidden parts of a very large set of satellite and aerial images.
+Fine-tuned on PASTIS it reaches \textbf{68.6 mIoU}, and 68.0 with the weights its authors
+released. U-TAE's published figure is 63.1. MAESTRO is a ViT-Base network; the paper does not
+print its size, but networks of that type have around 90 million parameters, roughly 80 times
+U-TAE. Three findings from the paper and its released files matter for this project:
+
+\begin{itemize}
+\item \textbf{Sentinel-2 carries the result.} In the paper's sensor table (a closely related
+model that scores 68.8 with every sensor), removing the sharp SPOT image costs 0.2 points,
+removing radar even adds 0.4, and removing Sentinel-2 drops the score to 44.9. Sentinel-2 is
+exactly the data PASTIS and CropScope use. Nobody has published MAESTRO with Sentinel-2 alone,
+so that measurement would be a small new result.
+\item \textbf{The gain comes from pre-training.} The same network trained without pre-training
+scores 64.6 in that table, about 4 points lower.
+\item \textbf{Its split is our split.} I compared MAESTRO's published PASTIS split files with
+PASTIS split 1 patch by patch: 1,455 training, 482 validation and 496 test patches, identical.
+Its numbers and ours can be placed side by side without re-splitting.
+\end{itemize}
+
+One correction to my own earlier assumption: the released weights are pre-trained on another
+French dataset (FLAIR-HUB), not on PASTIS. They still have to be fine-tuned on PASTIS once.
+The expensive pre-training stage, which the authors ran at a French national supercomputing centre (GENCI-IDRIS), is skipped. MAESTRO
+also reads $16\times16$ pixel windows, so it has to be slid across each $128\times128$
+patch with overlap and the answers averaged.
+
+\subsection{Training pipeline}
+
+Every new technique is behind its own switch and off by default, so at default settings the
+training script still runs the original recipe unchanged. Added: AdamW with weight decay,
+linear warm-up, a running average of the weights, mixed-precision arithmetic, gradient
+clipping, random date subsets, class-weighted loss, distillation from saved teacher answers,
+and TEA-style self-teaching. The test script can now keep a fixed number of random dates or
+cut the year at a chosen date, for robustness and early-season tests.
+A results script collects every run into one table. One practical finding: the GPU in my
+laptop returns invalid numbers from 16-bit convolutions even on random input, so the training
+loop now stops with an error on a non-finite loss instead of silently training on.
+
+\subsection{From viewer to checking tool}
+
+In the EU every member state must check farmers' crop declarations against Sentinel imagery
+\cite{eu2116}. PASTIS labels are themselves farmers' declarations, so the viewer was extended
+toward that use (Figure~\ref{fig:viewer}):
+
+\begin{itemize}
+\item \textbf{Field view:} one colour per field instead of per pixel; clicking a field shows the
+declared crop, predicted crop, confidence and area.
+\item \textbf{Declaration check:} green when the prediction matches the declaration, amber when
+the declared crop is among the plausible ones, red when it is not.
+\item \textbf{Simulation:} a share of declarations is changed on purpose and the page counts how
+many turn red. It is always labelled as simulated.
+\item \textbf{Work list and export:} fields sorted by how worth inspecting they are, and CSV or
+GeoJSON export for use in GIS software.
+\end{itemize}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/viewer_baseline.jpg}
+\caption{The CropScope viewer running the baseline model on a laptop CPU.}
+\label{fig:viewer}
+\end{figure}
+
+% ---------------------------------------------------------------- 5
+\section{What I learned}
+
+\begin{itemize}
+\item \textbf{Overall accuracy hides the weak crops.} A model can gain accuracy on background
+and meadow while potatoes stay at zero. mIoU and the per-crop table are the honest view, and
+RQ2 exists because of Figure~\ref{fig:perclass}.
+\item \textbf{Change one thing at a time and save the settings.} The 85\% run is the best number
+I have and also the least useful, because I cannot say what caused it. Every run now stores its
+full configuration, and each change has its own switch.
+\item \textbf{Read the protocol before the headline number.} A 63.09 and a 63.1 can mean very
+different things depending on the split, the number of folds and the input size. Comparing
+like with like is most of the work.
+\item \textbf{Code copied from a paper is not automatically correct.} Five real problems were
+found only because every line was read.
+\item \textbf{A model learns things nobody told it.} U-TAE was never told about clouds and still
+learned to ignore them. Before adding a fix, check what the model already does.
+\end{itemize}
+
+% ---------------------------------------------------------------- 6
+\section{New direction: a large teacher for a small student}
+
+The new approach replaces TEA's self-made teacher with MAESTRO. The teacher is run once and its
+answers are saved: for every pixel not just ``wheat'' but ``70\% wheat, 25\% barley, 5\%
+meadow''. U-TAE then trains on the true labels and the teacher's answers together, while seeing
+only a random handful of dates. The extra information in the soft answers is what the student
+learns from. This is knowledge distillation \cite{hinton}.
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\small, node distance=5mm and 9mm,
+  box/.style={draw=cNavy, fill=cLight, rounded corners=2pt, align=center,
+  inner sep=5pt, minimum height=12mm},
+  arr/.style={-{Stealth[length=2.2mm]}, cNavy, thick}]
+\node[box, text width=33mm] (t) {\textbf{MAESTRO}\\fine-tuned once\\$\sim$90M parameters};
+\node[box, right=of t, text width=28mm] (s) {\textbf{Saved answers}\\soft labels for\\every training pixel};
+\node[box, right=of s, text width=36mm, draw=cAccent] (u) {\textbf{U-TAE student}\\1,087,260 parameters\\labels + answers,\\random dates};
+\node[box, below=7mm of u, text width=36mm] (v) {\textbf{Viewer / checking tool}\\runs on a laptop CPU};
+\draw[arr] (t) -- (s);
+\draw[arr] (s) -- (u);
+\draw[arr] (u) -- (v);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Why not just use MAESTRO?} The aim is not to beat it. Pre-training MAESTRO needed a
+supercomputer and TEA needed eight data-centre GPUs; U-TAE trains on a single cloud GPU and runs
+on a laptop. A monitoring office has to process a whole country every season, on its own
+machines. The question is how much of the large model's lead survives in a model that size:
+all of it, part of it, or none. Any of the three answers is a result.
+
+The new work fits the existing research questions. Distillation and random date subsets are
+techniques under RQ1. The class-weighted and focal losses, and the per-crop comparison of
+teacher and student, answer RQ2. Whether a student taught by a transformer also learns when to
+doubt itself is a new angle on RQ3.
+
+% ---------------------------------------------------------------- 7
+\section{Numbers so far}
+
+The table puts the two CropScope runs next to the published figures they are compared with.
+CropScope rows are on split 1.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{52mm}>{\raggedright}p{26mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Model or run} & \textbf{mIoU} & \textbf{Source} \\
+\midrule
+CropScope baseline & 59.64, \emph{measured} & Batch 2, 65 epochs \\
+CropScope exploratory run & 61, \emph{measured once} & Several changes at once; configuration incomplete \\
+\midrule
+U-TAE, published & 63.1 & Five-fold mean \cite{utae} \\
+U-TAE trained with TEA & 61.40 $\to$ 63.09 & Fold 1 \cite{tea} \\
+PTAViT3D & 64.9 & Five folds, Sentinel-2 only \cite{ptavit} \\
+MAESTRO, released weights & 68.0 & Fold I, all sensors \cite{maestro} \\
+MAESTRO, paper & 68.6 & Fold I, all sensors \cite{maestro} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+For the teacher--student comparison the useful measure is the share of the gap recovered: the
+student's gain over a run without a teacher, divided by the teacher's lead over that same run.
+
+% ---------------------------------------------------------------- refs
+\renewcommand{\refname}{\sffamily\large\color{cNavy}References}
+\begin{thebibliography}{9}
+\footnotesize
+\setlength{\itemsep}{1pt}
+\bibitem{utae} V.~Sainte Fare Garnot and L.~Landrieu, ``Panoptic segmentation of satellite image
+time series with convolutional temporal attention networks,'' in \emph{Proc.\ ICCV}, 2021.
+\bibitem{ltae} V.~Sainte Fare Garnot and L.~Landrieu, ``Lightweight temporal self-attention for
+classifying satellite images time series,'' in \emph{AALTD Workshop, ECML-PKDD}, 2020.
+\bibitem{tea} J.~Kang \emph{et al.}, ``TEA: Temporal adaptive satellite image semantic
+segmentation,'' arXiv:2601.04956, 2026 (preprint).
+\bibitem{maestro} A.~Labatie, M.~Vaccaro, N.~Lardiere, A.~Garioud and N.~Gonthier, ``MAESTRO:
+Masked autoencoders for multimodal, multitemporal, and multispectral Earth observation data,''
+in \emph{Proc.\ WACV}, 2026. arXiv:2508.10894.
+\bibitem{ptavit} F.~I.~Diakogiannis \emph{et al.}, ``Tackling fluffy clouds: robust agricultural
+field boundary delineation from Sentinel-1 and Sentinel-2 satellite image time series,''
+\emph{Remote Sensing of Environment}, 2026.
+\bibitem{hinton} G.~Hinton, O.~Vinyals and J.~Dean, ``Distilling the knowledge in a neural
+network,'' arXiv:1503.02531, 2015.
+\bibitem{eu2116} Regulation (EU) 2021/2116 of the European Parliament and of the Council on the
+financing, management and monitoring of the common agricultural policy, 2021.
+\end{thebibliography}
+
+\end{document}

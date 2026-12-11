@@ -2,7 +2,7 @@
  * parts of the page that depend on whatever just changed.
  */
 
-import { Viewer, loadImage, toGrayArray } from "./viewer.js";
+import { Viewer, loadImage, toGrayArray, toIndexArray } from "./viewer.js";
 import { attentionChart, headsStrip } from "./charts.js";
 import { PatchMap } from "./map.js";
 
@@ -15,8 +15,18 @@ const VIEWS = [
   { key: "pred",  name: "Prediction",   note: "model", needs: "pred" },
   { key: "truth", name: "Ground truth", note: "dataset", needs: "truth" },
   { key: "error", name: "Mistakes",     note: "pred ≠ truth", needs: "error" },
+  { key: "fields", name: "Fields",      note: "one crop per field", needs: "fieldmap" },
+  { key: "check", name: "Declaration check", note: "green · amber · red", needs: "fieldmap", needsTruth: true },
   { key: "none",  name: "Image only",   note: "no overlay" },
 ];
+
+// The traffic light, in words an inspector would use.
+const STATUS = {
+  green: { code: 1, word: "agrees", note: "model's first choice is the declared crop" },
+  amber: { code: 2, word: "check", note: "declared crop is plausible, not the first choice" },
+  red:   { code: 3, word: "inspect", note: "declared crop is not on the plausible list" },
+};
+const SIM_SHARE = 0.2;
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
@@ -219,7 +229,7 @@ async function run(body, label) {
 
 async function present(p) {
   const base = `/api/map/${p.token}/`;
-  const wanted = ["sheet", "pred", "conf", "truth", "error"].filter((k) =>
+  const wanted = ["sheet", "pred", "conf", "truth", "error", "fieldmap"].filter((k) =>
     p.layers.includes(k)
   );
   const imgs = {};
@@ -235,16 +245,22 @@ async function present(p) {
     truth: imgs.truth ? toGrayArray(imgs.truth) : null,
     conf: imgs.conf ? toGrayArray(imgs.conf) : null,
     error: imgs.error ? toGrayArray(imgs.error) : null,
+    fieldIdx: imgs.fieldmap ? toIndexArray(imgs.fieldmap) : null,
     attention: p.attention_space,
     attentionShape: p.attention_shape,
   };
 
   S.result = p;
+  S.fields = p.fields || [];
+  S.simDeclared = null;
+  $("sim-toggle").checked = false;
   stopPlay();
   S.viewer.setData(data);
   S.viewer.state.mode = "pred";
   S.viewer.state.uncertainty = false;
   S.viewer.state.solo = null;
+  S.viewer.state.selected = 0;
+  applyFields();
 
   $("empty-state").hidden = true;
   $("viewer-shell").hidden = false;
@@ -269,10 +285,259 @@ async function present(p) {
   buildKpis();
   buildNotes();
   buildTable();
+  buildCheck();
+  buildFieldCard(0);
   buildTimeline();
   buildFilmstrip();
   setFrame(0);
   await showMap();
+}
+
+/* ───────────────────────────  fields and the declaration check  ─────────────────────────── */
+
+/** The declared crop of a field: the real one, or the swapped one in a simulation. */
+function declaredOf(f) {
+  if (S.simDeclared && S.simDeclared.has(f.index)) return S.simDeclared.get(f.index);
+  return f.declared;
+}
+
+/** Same rule as webapp/inference.py:check_status, so a simulated swap is judged
+ *  exactly like a real declaration. */
+function statusOf(f) {
+  const d = declaredOf(f);
+  if (d === null || d === undefined) return null;
+  if (d === f.predicted) return "green";
+  if (f.plausible.includes(d)) return "amber";
+  return "red";
+}
+
+function applyFields() {
+  const n = S.fields.length;
+  const cls = new Uint8Array(n + 1);
+  const st = new Uint8Array(n + 1);
+  for (const f of S.fields) {
+    cls[f.index] = f.predicted;
+    const s = statusOf(f);
+    st[f.index] = s ? STATUS[s].code : 0;
+  }
+  S.viewer.setFields(cls, st);
+}
+
+/** Small seeded random numbers, so a simulation is the same every time it is
+ *  switched on for the same patch (mulberry32). */
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Swap the declared crop of SIM_SHARE of the fields for a different crop,
+ *  as a dishonest or careless declaration would. Crops are classes 1-18. */
+function simulate(on) {
+  if (!on) {
+    S.simDeclared = null;
+    return;
+  }
+  const rand = rng(S.result.patch_id || 7);
+  const declared = S.fields.filter((f) => f.declared !== null && f.declared !== undefined);
+  const k = Math.round(declared.length * SIM_SHARE);
+  const pool = declared.slice();
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  S.simDeclared = new Map();
+  for (const f of pool.slice(0, k)) {
+    let c = f.declared;
+    while (c === f.declared) c = 1 + Math.floor(rand() * 18);
+    S.simDeclared.set(f.index, c);
+  }
+}
+
+function buildCheck() {
+  const p = S.result;
+  const card = $("check-card");
+  const info = p.fields_info || {};
+  if (!S.fields.length || !p.has_truth) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  const name = (c) => (c === null || c === undefined ? "—" : S.classes[c].name);
+
+  $("check-tag").textContent = `${S.fields.length} fields`;
+  $("check-hint").textContent =
+    `Each field's declared crop is compared with what the satellite series shows. ` +
+    `Declarations: ${info.declared_from || "none"}. Fields: ${info.source}. ` +
+    `Plausible list: ${info.rule}` +
+    (info.calibrated ? `; percentages calibrated (T = ${fmt(info.temperature, 2)}).` : "; percentages not calibrated.");
+
+  const counts = { green: 0, amber: 0, red: 0 };
+  const area = { green: 0, amber: 0, red: 0 };
+  for (const f of S.fields) {
+    const s = statusOf(f);
+    if (s) { counts[s] += 1; area[s] += f.area_ha; }
+  }
+  const host = $("check-counts");
+  host.textContent = "";
+  for (const key of ["green", "amber", "red"]) {
+    const d = document.createElement("div");
+    d.className = "check-count is-" + key;
+    d.title = STATUS[key].note;
+    d.innerHTML = `<i></i><b></b><span></span><small></small>`;
+    d.querySelector("b").textContent = counts[key];
+    d.querySelector("span").textContent = STATUS[key].word;
+    d.querySelector("small").textContent = fmt(area[key], 1) + " ha";
+    host.appendChild(d);
+  }
+
+  // Simulation report: how many swapped declarations the light caught, and how
+  // many honest ones it flagged anyway (false alarms).
+  const out = $("sim-result");
+  out.textContent = "";
+  if (S.simDeclared) {
+    let caught = 0, amber = 0, missed = 0, falseRed = 0, honest = 0;
+    for (const f of S.fields) {
+      const s = statusOf(f);
+      if (!s) continue;
+      if (S.simDeclared.has(f.index)) {
+        if (s === "red") caught += 1; else if (s === "amber") amber += 1; else missed += 1;
+      } else {
+        honest += 1;
+        if (s === "red") falseRed += 1;
+      }
+    }
+    const swapped = S.simDeclared.size;
+    const d = document.createElement("div");
+    d.className = "note info";
+    d.textContent =
+      `SIMULATED: ${swapped} declarations swapped to a wrong crop. ` +
+      `${caught} turned red, ${amber} amber, ${missed} stayed green. ` +
+      `${falseRed} of ${honest} honest declarations were red (false alarms).`;
+    out.appendChild(d);
+  }
+
+  // Work list
+  const rank = { red: 0, amber: 1, green: 2 };
+  const rows = S.fields
+    .filter((f) => statusOf(f) && statusOf(f) !== "green")
+    .map((f) => ({ f, s: statusOf(f), pd: f.probs[declaredOf(f)] }))
+    .sort((a, b) => rank[a.s] - rank[b.s] || b.f.area_ha * (1 - b.pd) - a.f.area_ha * (1 - a.pd));
+  const tbody = $("work-table").querySelector("tbody");
+  tbody.textContent = "";
+  for (const { f, s, pd } of rows) {
+    const tr = document.createElement("tr");
+    tr.className = S.viewer.state.selected === f.index ? "is-solo" : "";
+    tr.innerHTML = `<td><i class="dot is-${s}"></i></td><td></td><td></td>
+      <td class="num"></td><td class="num"></td>`;
+    const td = tr.querySelectorAll("td");
+    td[1].textContent = name(declaredOf(f)) + (S.simDeclared && S.simDeclared.has(f.index) ? " *" : "");
+    td[2].textContent = name(f.predicted);
+    td[3].textContent = fmt(f.area_ha, 1);
+    td[4].textContent = fmt(pd * 100, 0) + "%";
+    tr.addEventListener("click", () => selectField(f.index));
+    tbody.appendChild(tr);
+  }
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="5" class="hint">No field needs a visit.</td>`;
+    tbody.appendChild(tr);
+  }
+
+  const ex = $("export-row");
+  ex.textContent = "";
+  for (const fname of p.exports || []) {
+    const a = document.createElement("a");
+    a.className = "ghost-btn";
+    a.href = `/api/export/${p.token}/${fname}`;
+    a.textContent = fname.endsWith(".csv") ? "Download work list (CSV)" : "Download map points (GeoJSON)";
+    ex.appendChild(a);
+  }
+  if (S.simDeclared) {
+    const n = document.createElement("p");
+    n.className = "hint";
+    n.textContent = "Downloads always hold the real declarations, never the simulated ones. * = simulated.";
+    ex.appendChild(n);
+  }
+}
+
+function selectField(index) {
+  S.viewer.state.selected = index;
+  if (!["fields", "check"].includes(S.viewer.state.mode)) {
+    S.viewer.state.mode = S.result.has_truth ? "check" : "fields";
+    buildLayerList();
+  }
+  S.viewer.draw();
+  buildFieldCard(index);
+  buildCheck();
+  positionWipe();
+}
+
+function buildFieldCard(index) {
+  const card = $("field-card");
+  const f = S.fields.find((x) => x.index === index);
+  if (!f) {
+    card.hidden = !S.fields.length;
+    $("field-tag").textContent = "";
+    $("field-body").innerHTML =
+      '<p class="hint">Click a field on the picture (Fields or Declaration check view) to see why it got its colour.</p>';
+    return;
+  }
+  card.hidden = false;
+  const name = (c) => (c === null || c === undefined ? "—" : S.classes[c].name);
+  const s = statusOf(f);
+  const d = declaredOf(f);
+  $("field-tag").textContent = `#${f.field_id} · ${fmt(f.area_ha, 2)} ha`;
+  const body = $("field-body");
+  body.textContent = "";
+
+  const grid = document.createElement("div");
+  grid.className = "kpi-grid field-kpis";
+  grid.appendChild(kpi("Model says", name(f.predicted), "", true));
+  grid.appendChild(kpi("Confidence", fmt(f.confidence, 0), "%", false, f.confidence));
+  grid.appendChild(kpi("Declared", name(d), S.simDeclared && S.simDeclared.has(f.index) ? " (sim.)" : ""));
+  body.appendChild(grid);
+
+  if (s) {
+    const n = document.createElement("div");
+    n.className = "note status-note is-" + s;
+    n.textContent = `${STATUS[s].word.toUpperCase()}: ${STATUS[s].note}.`;
+    body.appendChild(n);
+  }
+
+  const h = document.createElement("h3");
+  h.className = "sub";
+  h.textContent = "How likely each crop is, for this field";
+  body.appendChild(h);
+  const cut = (S.result.fields_info || {}).cutoff;
+  const top = f.probs
+    .map((v, c) => ({ c, v }))
+    .filter((e) => e.c !== 19)
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 5);
+  const list = document.createElement("ul");
+  list.className = "prob-bars";
+  for (const { c, v } of top) {
+    const li = document.createElement("li");
+    li.className = f.plausible.includes(c) ? "is-plausible" : "";
+    li.innerHTML = `<span class="cell-crop"><i style="background:${S.classes[c].color}"></i><span></span></span>
+      <span class="bar"><i style="width:${(v * 100).toFixed(1)}%"></i></span><b></b>`;
+    li.querySelector(".cell-crop span").textContent = S.classes[c].name;
+    li.querySelector("b").textContent = (v * 100).toFixed(1) + "%";
+    list.appendChild(li);
+  }
+  body.appendChild(list);
+  const foot = document.createElement("p");
+  foot.className = "hint";
+  foot.textContent =
+    `Highlighted crops are on the plausible list (probability ≥ ${fmt(cut * 100, 1)}%). ` +
+    `The field's probabilities are the average over its ${f.pixels} pixels.`;
+  body.appendChild(foot);
 }
 
 /* ───────────────────────────  left rail  ─────────────────────────── */
@@ -284,7 +549,8 @@ function buildLayerList() {
   const v = S.viewer;
 
   for (const def of VIEWS) {
-    const missing = def.needs && p && !p.layers.includes(def.needs);
+    const missing =
+      (def.needs && p && !p.layers.includes(def.needs)) || (def.needsTruth && p && !p.has_truth);
     const on = v ? v.state.mode === def.key : def.key === "pred";
     const li = document.createElement("li");
     li.className =
@@ -294,6 +560,7 @@ function buildLayerList() {
     li.querySelector(".layer-name").textContent = def.name;
     li.querySelector(".layer-note").textContent = missing ? "no labels" : def.note;
     li.addEventListener("click", () => {
+      if (missing || !p) return;
       v.set("mode", def.key);
       buildLayerList();
       positionWipe();
@@ -697,6 +964,15 @@ function wireControls() {
     e.currentTarget.classList.toggle("is-on", on);
   });
 
+  $("sim-share").textContent = `(${Math.round(SIM_SHARE * 100)}% of fields)`;
+  $("sim-toggle").addEventListener("change", (e) => {
+    if (!S.result) return;
+    simulate(e.target.checked);
+    applyFields();
+    buildCheck();
+    buildFieldCard(S.viewer.state.selected);
+  });
+
   wireWipe();
   wireProbe();
 
@@ -727,11 +1003,20 @@ function wireProbe() {
         `<span class="${wrong ? "miss" : ""}">truth: ${t.name}</span>`
       );
     }
+    if (hit.field) {
+      const f = S.fields.find((x) => x.index === hit.field);
+      const s = f ? statusOf(f) : null;
+      if (f) rows.push(`field #${f.field_id}` + (s ? ` · ${STATUS[s].word}` : "") + " · click for details");
+    }
     rows.push(`x ${hit.metres[0]} m · y ${hit.metres[1]} m`);
     out.innerHTML = rows.join("<br>");
     out.hidden = false;
   });
   canvas.addEventListener("mouseleave", () => (out.hidden = true));
+  canvas.addEventListener("click", (ev) => {
+    const hit = S.viewer.probe(ev.clientX, ev.clientY);
+    if (hit && hit.field) selectField(hit.field);
+  });
 }
 
 boot();

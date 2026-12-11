@@ -1,0 +1,265 @@
+% References for the CropScope IMRaD paper.
+% Every entry below was checked on 2026-11-26 against Crossref (DOI), the
+% local PDF in ../references/, or the official web page. IEEEtran.bst numbers
+% them in order of first citation, as the IEEE style requires.
+
+% ---------------------------------------------------------------------------
+% Satellite image time series
+% ---------------------------------------------------------------------------
+
+@inproceedings{garnot2021utae,
+  author    = {Sainte Fare Garnot, Vivien and Landrieu, Loic},
+  title     = {Panoptic Segmentation of Satellite Image Time Series with
+               Convolutional Temporal Attention Networks},
+  booktitle = {Proc. IEEE/CVF Int. Conf. Comput. Vis. (ICCV)},
+  pages     = {4852--4861},
+  year      = {2021},
+  doi       = {10.1109/ICCV48922.2021.00483}
+}
+
+@inproceedings{garnot2020psetae,
+  author    = {Sainte Fare Garnot, Vivien and Landrieu, Loic and Giordano,
+               Sebastien and Chehata, Nesrine},
+  title     = {Satellite Image Time Series Classification with Pixel-Set
+               Encoders and Temporal Self-Attention},
+  booktitle = {Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)},
+  pages     = {12322--12331},
+  year      = {2020},
+  doi       = {10.1109/CVPR42600.2020.01234}
+}
+
+@inproceedings{garnot2020ltae,
+  author    = {Sainte Fare Garnot, Vivien and Landrieu, Loic},
+  title     = {Lightweight Temporal Self-Attention for Classifying Satellite
+               Images Time Series},
+  booktitle = {Advanced Analytics and Learning on Temporal Data (AALTD)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {12588},
+  publisher = {Springer},
+  address   = {Cham, Switzerland},
+  pages     = {171--181},
+  year      = {2020},
+  doi       = {10.1007/978-3-030-65742-0_12}
+}
+
+@inproceedings{tarasiou2023tsvit,
+  author    = {Tarasiou, Michail and Chavez, Erik and Zafeiriou, Stefanos},
+  title     = {{ViTs} for {SITS}: Vision Transformers for Satellite Image
+               Time Series},
+  booktitle = {Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)},
+  pages     = {10418--10428},
+  year      = {2023},
+  doi       = {10.1109/CVPR52729.2023.01004}
+}
+
+% Preprint, marked "under review" on arXiv. Nine authors, so IEEE "et al."
+@misc{kang2026tea,
+  author       = {Kang, Juyuan and others},
+  title        = {{TEA}: Temporal Adaptive Satellite Image Semantic
+                  Segmentation},
+  howpublished = {arXiv preprint arXiv:2601.04956},
+  month        = jan,
+  year         = {2026},
+  note         = {Under review}
+}
+
+% ---------------------------------------------------------------------------
+% General deep-learning foundations
+% ---------------------------------------------------------------------------
+
+@inproceedings{vaswani2017attention,
+  author    = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and
+               Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N. and
+               Kaiser, {\L}ukasz and Polosukhin, Illia},
+  title     = {Attention Is All You Need},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {30},
+  pages     = {5998--6008},
+  year      = {2017}
+}
+
+@inproceedings{ronneberger2015unet,
+  author    = {Ronneberger, Olaf and Fischer, Philipp and Brox, Thomas},
+  title     = {{U-Net}: Convolutional Networks for Biomedical Image
+               Segmentation},
+  booktitle = {Medical Image Computing and Computer-Assisted Intervention
+               (MICCAI)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {9351},
+  publisher = {Springer},
+  address   = {Cham, Switzerland},
+  pages     = {234--241},
+  year      = {2015},
+  doi       = {10.1007/978-3-319-24574-4_28}
+}
+
+@inproceedings{guo2017calibration,
+  author    = {Guo, Chuan and Pleiss, Geoff and Sun, Yu and Weinberger,
+               Kilian Q.},
+  title     = {On Calibration of Modern Neural Networks},
+  booktitle = {Proc. 34th Int. Conf. Mach. Learn. (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {70},
+  pages     = {1321--1330},
+  year      = {2017}
+}
+
+@inproceedings{loshchilov2019adamw,
+  author    = {Loshchilov, Ilya and Hutter, Frank},
+  title     = {Decoupled Weight Decay Regularization},
+  booktitle = {Proc. Int. Conf. Learn. Represent. (ICLR)},
+  year      = {2019}
+}
+
+@inproceedings{loshchilov2017sgdr,
+  author    = {Loshchilov, Ilya and Hutter, Frank},
+  title     = {{SGDR}: Stochastic Gradient Descent with Warm Restarts},
+  booktitle = {Proc. Int. Conf. Learn. Represent. (ICLR)},
+  year      = {2017}
+}
+
+@inproceedings{lin2017focal,
+  author    = {Lin, Tsung-Yi and Goyal, Priya and Girshick, Ross and He,
+               Kaiming and Doll{\'a}r, Piotr},
+  title     = {Focal Loss for Dense Object Detection},
+  booktitle = {Proc. IEEE Int. Conf. Comput. Vis. (ICCV)},
+  pages     = {2999--3007},
+  year      = {2017},
+  doi       = {10.1109/ICCV.2017.324}
+}
+
+@inproceedings{micikevicius2018mixed,
+  author    = {Micikevicius, Paulius and Narang, Sharan and Alben, Jonah and
+               Diamos, Gregory and Elsen, Erich and Garcia, David and
+               Ginsburg, Boris and Houston, Michael and Kuchaiev, Oleksii and
+               Venkatesh, Ganesh and Wu, Hao},
+  title     = {Mixed Precision Training},
+  booktitle = {Proc. Int. Conf. Learn. Represent. (ICLR)},
+  year      = {2018}
+}
+
+% ---------------------------------------------------------------------------
+% Policy and application sources (slide 3 of the midterm deck)
+% ---------------------------------------------------------------------------
+
+@misc{eu2021reg2116,
+  author       = {{European Parliament and Council of the European Union}},
+  title        = {Regulation ({EU}) 2021/2116 on the Financing, Management and
+                  Monitoring of the Common Agricultural Policy},
+  howpublished = {Official Journal of the European Union, L 435},
+  pages        = {187--261},
+  month        = dec,
+  year         = {2021},
+  note         = {Arts. 65 and 70}
+}
+
+@misc{dafm2023ams,
+  author       = {{Department of Agriculture, Food and the Marine, Ireland}},
+  title        = {Area Monitoring System ({AMS})},
+  howpublished = {gov.ie. [Online]. Available:
+                  \url{https://www.gov.ie/en/publication/5ce8b-area-monitoring-system-ams/}},
+  note         = {Accessed: Nov. 26, 2026},
+  year         = {2023}
+}
+
+@techreport{eca2023annual,
+  author      = {{European Court of Auditors}},
+  title       = {Annual Report on the Implementation of the {EU} Budget for
+                 the 2022 Financial Year},
+  institution = {European Court of Auditors},
+  address     = {Luxembourg},
+  year        = {2023}
+}
+
+@misc{geoglam2026cmew,
+  author       = {{GEOGLAM}},
+  title        = {Crop Monitor for Early Warning},
+  howpublished = {cropmonitor.org. [Online]. Available:
+                  \url{https://cropmonitor.org}},
+  note         = {Accessed: Nov. 26, 2026},
+  year         = {2026}
+}
+
+@article{han2022centralasia,
+  author  = {Han, Shumin and Xin, Ping and Li, Huilong and Yang, Yonghui},
+  title   = {Evolution of Agricultural Development and Land-Water-Food Nexus
+             in {Central Asia}},
+  journal = {Agricultural Water Management},
+  volume  = {273},
+  pages   = {107874},
+  year    = {2022},
+  doi     = {10.1016/j.agwat.2022.107874}
+}
+
+@article{sun2019aral,
+  author  = {Sun, Fangdi and Ma, Ronghua},
+  title   = {Hydrologic Changes of {Aral Sea}: A Reveal by the Combination of
+             Radar Altimeter Data and Optical Images},
+  journal = {Annals of GIS},
+  volume  = {25},
+  number  = {3},
+  pages   = {247--261},
+  year    = {2019},
+  doi     = {10.1080/19475683.2019.1626909}
+}
+
+@misc{fao2026syrdarya,
+  author       = {{Food and Agriculture Organization of the United Nations}},
+  title        = {Mapping Wheat for a Resilient Future: Harnessing Satellite
+                  Imagery for Sustainable Land Management in {Syrdarya},
+                  {Uzbekistan}},
+  howpublished = {FAO Regional Technical Platform on Green Agriculture.
+                  [Online]. Available:
+                  \url{https://www.fao.org/platforms/green-agriculture/}},
+  note         = {Accessed: Nov. 26, 2026},
+  year         = {2026}
+}
+
+% ---------------------------------------------------------------------------
+% Added for the final paper (checked 2026-12-11 against arXiv / CVF / DOI)
+% ---------------------------------------------------------------------------
+
+@inproceedings{labatie2026maestro,
+  author    = {Labatie, Antoine and Vaccaro, Michael and Lardiere, Nina and
+               Garioud, Anatol and Gonthier, Nicolas},
+  title     = {{MAESTRO}: Masked {AutoEncoders} for Multimodal,
+               Multitemporal, and Multispectral {Earth} Observation Data},
+  booktitle = {Proc. IEEE/CVF Winter Conf. Appl. Comput. Vis. (WACV)},
+  year      = {2026},
+  note      = {arXiv:2508.10894}
+}
+
+@article{diakogiannis2026ptavit,
+  author    = {Diakogiannis, Foivos I. and others},
+  title     = {Tackling Fluffy Clouds: Robust Agricultural Field Boundary
+               Delineation from {Sentinel-1} and {Sentinel-2} Satellite Image
+               Time Series},
+  journal   = {Remote Sensing of Environment},
+  year      = {2026},
+  doi       = {10.1016/j.rse.2026.115695}
+}
+
+@misc{hinton2015distilling,
+  author       = {Hinton, Geoffrey and Vinyals, Oriol and Dean, Jeff},
+  title        = {Distilling the Knowledge in a Neural Network},
+  howpublished = {arXiv preprint arXiv:1503.02531},
+  year         = {2015}
+}
+
+@inproceedings{nyborg2022tpe,
+  author    = {Nyborg, Joachim and Pelletier, Charlotte and Assent, Ira},
+  title     = {Generalized Classification of Satellite Image Time Series with
+               Thermal Positional Encoding},
+  booktitle = {Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. Workshops
+               (CVPRW)},
+  year      = {2022},
+  doi       = {10.1109/CVPRW56347.2022.00145}
+}
+
+@misc{angelopoulos2021conformal,
+  author       = {Angelopoulos, Anastasios N. and Bates, Stephen},
+  title        = {A Gentle Introduction to Conformal Prediction and
+                  Distribution-Free Uncertainty Quantification},
+  howpublished = {arXiv preprint arXiv:2107.07511},
+  year         = {2021}
+}

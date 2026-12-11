@@ -225,7 +225,8 @@ def predict(sample: str = Form(default="")):
     token = uuid.uuid4().hex[:16]
     _remember(token, maps)
     payload["token"] = token
-    payload["layers"] = sorted(maps.keys())
+    payload["layers"] = sorted(k for k in maps.keys() if k not in EXPORTS)
+    payload["exports"] = sorted(k for k in maps.keys() if k in EXPORTS)
     return JSONResponse(payload)
 
 
@@ -238,6 +239,28 @@ def get_map(token: str, which: str):
     if blob is None:
         raise HTTPException(status_code=404, detail="No layer named {}".format(which))
     return Response(content=blob, media_type="image/png")
+
+
+EXPORTS = {
+    "fields.csv": "text/csv",
+    "fields.geojson": "application/geo+json",
+}
+
+
+@app.get("/api/export/{token}/{name}")
+def get_export(token: str, name: str):
+    """The field table of the last prediction, as a work list (CSV) or as map
+    points a GIS program can open (GeoJSON)."""
+    maps = CACHE.get(token)
+    if maps is None:
+        raise HTTPException(status_code=404, detail="This prediction has expired. Run it again.")
+    if name not in EXPORTS or name not in maps:
+        raise HTTPException(status_code=404, detail="No export named {}".format(name))
+    return Response(
+        content=maps[name],
+        media_type=EXPORTS[name],
+        headers={"Content-Disposition": 'attachment; filename="{}"'.format(name)},
+    )
 
 
 # --------------------------------------------------------------------------- #
