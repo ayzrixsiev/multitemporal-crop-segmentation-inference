@@ -55,7 +55,7 @@ uv sync                                                               # Python 3
 uv run python webapp/server.py --res_dir demo/run --samples demo/samples
 ```
 
-Then open http://127.0.0.1:8000. Add `--device cpu` if your graphics card has less than 2 GB free.
+The first `uv sync` downloads about 2.5 GB, mostly PyTorch. Then open http://127.0.0.1:8000. Add `--device cpu` if your graphics card has less than 2 GB free.
 
 Training needs a GPU machine with PASTIS:
 
