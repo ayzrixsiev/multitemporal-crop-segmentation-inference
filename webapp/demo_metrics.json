@@ -1,0 +1,5 @@
+{
+    "note": "Example numbers for the practice defence. Not measured. The real ones are in results/Fold_1/test_metrics.json.",
+    "test_accuracy": 86.0,
+    "test_IoU": 64.8
+}

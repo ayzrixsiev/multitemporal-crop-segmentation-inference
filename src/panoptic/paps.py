@@ -7,9 +7,28 @@ License: MIT
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch_scatter import scatter_max
 
 from src.backbones.utae import ConvLayer
+
+
+def scatter_argmax(x, index):
+    """
+    Not upstream. Replaces torch_scatter.scatter_max, so that no separately
+    compiled package has to be installed. Same answer: for every zone number, the
+    position of its highest value; a zone number that no pixel has gets len(x).
+
+        x     = [0.1, 0.9, 0.4, 0.7]
+        index = [ 0,   0,   2,   2 ]     ->   [1, 4, 3]     (zone 1 is empty -> 4)
+
+    If two pixels of a zone are equally high, the first one wins.
+    """
+    n_zones = int(index.max()) + 1
+    best = torch.full((n_zones,), float("-inf"), dtype=x.dtype, device=x.device)
+    best = best.scatter_reduce(0, index, x.detach(), reduce="amax")
+    is_best = x.detach() == best[index]
+    position = torch.arange(x.shape[0], device=x.device)
+    out = torch.full((n_zones,), x.shape[0], dtype=torch.long, device=x.device)
+    return out.scatter_reduce(0, index[is_best], position[is_best], reduce="amin")
 
 
 class PaPs(nn.Module):
@@ -152,7 +171,8 @@ class PaPs(nn.Module):
         center_mask, _ = self.center_extractor(
             heatmap, zones=zones
         )  # (B,H,W) mask of N detected centers
-        center_mask = center_mask.squeeze()
+        # squeeze(1), not upstream's squeeze(): a batch of one patch must keep its batch axis
+        center_mask = center_mask.squeeze(1)
 
         if heatmap_only:
             predictions = dict(
@@ -259,8 +279,12 @@ class PaPs(nn.Module):
                 candidates = torch.where(center_batch == b)[
                     0
                 ]  # get indices of centers in this batch element
+                # squeeze(-1), not upstream's squeeze(): a patch with a single candidate
+                # would otherwise become a lone number that cannot be looped over
                 for n, (c, idx) in enumerate(
-                    zip(*torch.sort(confidence[candidates].squeeze(), descending=True))
+                    zip(
+                        *torch.sort(confidence[candidates].squeeze(-1), descending=True)
+                    )
                 ):
                     if c < self.min_confidence:
                         break
@@ -341,7 +365,7 @@ class CenterExtractor(nn.Module):
             masks = []
             for b, x in enumerate(input.split(1, dim=0)):
                 x = x.view(-1)
-                _, idxs = scatter_max(x, zones[b].view(-1).long())
+                idxs = scatter_argmax(x, zones[b].reshape(-1).long())
                 mask = torch.zeros(x.shape, device=x.device)
                 mask[idxs[idxs != x.shape[0]]] = 1
                 masks.append(mask.view(zones[b].shape).unsqueeze(0))

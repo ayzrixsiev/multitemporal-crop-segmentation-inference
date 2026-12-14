@@ -182,7 +182,7 @@ def load_sample(path_or_bytes, name="sample", fallback_norm=None):
         is_npz = str(path_or_bytes).lower().endswith(".npz")
 
     if is_npz:
-        npz = np.load(handle, allow_pickle=True)
+        npz = np.load(handle, allow_pickle=False)
         raw = _first_present(npz, "data", "S2", "x")
         if raw is None:
             raise ValueError("The .npz has no 'data' array (T x 10 x 128 x 128).")
@@ -637,14 +637,12 @@ def predict(bundle, sample):
 
     per_class, overall, cm = compute_stats(pred, conf, truth)
 
-    ids, field_source, field_warning = field_layout(sample, pred)
+    ids, field_source, _ = field_layout(sample, pred)
     fields = compute_fields(probs.cpu().numpy(), ids, truth, qhat, sample.bounds)
     index_map = np.zeros(ids.shape, dtype=np.int64)
     for row in fields:
         index_map[ids == row["field_id"]] = row["index"]
     warnings = list(sample.warnings)
-    if field_warning:
-        warnings.append(field_warning)
     fields_info = {
         "source": field_source,
         "declared_from": "ground truth (PASTIS labels are farmers' declarations)"

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CropScope — telemetry</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  body { overflow: auto; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 24px 48px; }
+  h1 { margin: 0 0 4px; font-size: 24px; font-weight: 650; }
+  .sub { margin: 0 0 24px; color: var(--ink-2); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border-radius: var(--r); padding: 16px 18px; }
+  .tile span { display: block; font-size: 13px; color: var(--ink-2); }
+  .tile b { display: block; margin-top: 4px; font-size: 30px; font-weight: 650; }
+  .tile small { color: var(--ink-3); font-size: 12px; }
+  .tile.bad b { color: var(--bad); }
+  .panel { margin-top: 16px; background: var(--panel); border-radius: var(--r); padding: 18px; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 190px; border-bottom: 1px solid var(--line); }
+  .bar { flex: 1 1 0; max-width: 26px; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+  .bar i { display: block; }
+  .bar .wait { background: var(--ink-3); border-radius: 3px 3px 0 0; }
+  .bar .run { background: var(--accent); margin-top: 1px; }
+  .bar.bad .run { background: var(--bad); min-height: 6px; }
+  .key { display: flex; gap: 18px; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .peak { float: right; font-size: 13px; color: var(--ink-2); font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Server telemetry</h1>
+  <p class="sub" id="sub">Connecting…</p>
+  <div class="tiles" id="tiles"></div>
+  <div class="panel">
+    <h2>Last 40 requests <span class="peak" id="peak"></span></h2>
+    <div class="bars" id="bars"></div>
+    <div class="key">
+      <span><i style="background:var(--ink-3)"></i>Waiting in line</span>
+      <span><i style="background:var(--accent)"></i>Running</span>
+      <span><i style="background:var(--bad)"></i>Failed</span>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const sec = (ms) => (ms === null || ms === undefined ? "—" : (ms / 1000).toFixed(2) + " s");
+const mb = (v) => (v === null || v === undefined ? "—" : (v / 1000).toFixed(2) + " GB");
+
+function tile(label, value, note, bad) {
+  const d = document.createElement("div");
+  d.className = "tile" + (bad ? " bad" : "");
+  for (const [tag, text] of [["span", label], ["b", value], ["small", note]]) {
+    const e = document.createElement(tag);
+    e.textContent = text;
+    d.appendChild(e);
+  }
+  return d;
+}
+
+async function tick() {
+  let t;
+  try {
+    t = await (await fetch("/api/telemetry")).json();
+  } catch (e) {
+    $("sub").textContent = "Server unreachable";
+    return;
+  }
+  $("sub").textContent = `Running on ${t.device || "no model"} · up for ${Math.floor(t.uptime_s / 60)} min`;
+  $("tiles").replaceChildren(
+    tile("Requests", t.requests, "since the server started"),
+    tile("Errors", t.errors, "failed or refused", t.errors > 0),
+    tile("Waiting now", t.waiting_now, `longest line so far: ${t.waiting_most}`),
+    tile("Typical run time", sec(t.run_ms.median), `95% finish within ${sec(t.run_ms.p95)}`),
+    tile("Graphics memory", mb(t.gpu_peak_mb), "highest for one request"),
+    tile("Main memory", mb(t.ram_mb), "held right now"),
+  );
+  const top = Math.max(1, ...t.recent.map((r) => r.wait_ms + r.run_ms));
+  $("peak").textContent = t.recent.length ? `tallest bar: ${sec(top)}` : "no requests yet";
+  $("bars").replaceChildren(
+    ...t.recent.map((r) => {
+      const b = document.createElement("div");
+      b.className = "bar" + (r.status >= 400 ? " bad" : "");
+      b.title = `${r.time}  ${r.sample}\nwaited ${sec(r.wait_ms)}, ran ${sec(r.run_ms)}\nstatus ${r.status}`;
+      for (const k of ["wait", "run"]) {
+        const i = document.createElement("i");
+        i.className = k;
+        i.style.height = (100 * r[k + "_ms"]) / top + "%";
+        b.appendChild(i);
+      }
+      return b;
+    }),
+  );
+}
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

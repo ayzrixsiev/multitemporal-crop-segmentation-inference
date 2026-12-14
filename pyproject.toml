@@ -1,7 +1,7 @@
 [project]
 name = "utae-crop-temporal-segmentation"
 version = "0.1.0"
-description = "Add your description here"
+description = "Crop-type maps from a year of Sentinel-2 images with a 1.09M-parameter U-TAE"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -17,3 +17,14 @@ dependencies = [
     "python-multipart>=0.0.20",
     "pillow>=11.0",
 ]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+# test_semantic.py and test_panoptic.py in the root score a trained model; they
+# are programs, not tests, so pytest only looks in tests/.
+testpaths = ["tests"]

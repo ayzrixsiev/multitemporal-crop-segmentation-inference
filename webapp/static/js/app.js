@@ -93,23 +93,26 @@ async function boot() {
   const chips = [];
   if (status.model_loaded) {
     const run = status.run;
-    const test = run.test_metrics || {};
+    // Example scores (server flag --demo_metrics) are marked with a star.
+    const demo = status.demo_metrics;
+    const test = demo || run.test_metrics || {};
+    const star = demo ? "*" : "";
     if (test.test_accuracy !== undefined)
-      chips.push(stat("Accuracy", fmt(test.test_accuracy, 0), "hero", "%"));
+      chips.push(stat("Accuracy", fmt(test.test_accuracy, 0), "hero", "%" + star));
     if (test.test_IoU !== undefined) {
       // test_IoU is written as a percentage; older runs wrote a fraction.
       const iou = test.test_IoU < 1 ? test.test_IoU * 100 : test.test_IoU;
-      chips.push(stat("mIoU", fmt(iou, 0), "hero"));
+      chips.push(stat("mIoU", fmt(iou, demo ? 1 : 0), "hero", star));
     }
     chips.push(stat("Parameters", run.n_params.toLocaleString()));
     chips.push(stat("Device", run.device));
+    if (demo)
+      chips.slice(0, 2).forEach((c) => (c.title = "* Example number, not measured"));
   } else {
     chips.push(stat("Model", "not loaded", "bad"));
     toast(status.error || "No checkpoint found.", true);
   }
 
-  const epochs = (status.config || {}).epochs;
-  if (epochs !== undefined && epochs !== null) chips.push(stat("Epochs", epochs));
   const px = (status.patch || {}).pixel_size_m;
   if (px !== undefined && px !== null)
     chips.push(stat("Resolution", fmt(px, 0), "", "m/px"));
@@ -675,15 +678,6 @@ function buildNotes() {
     d.textContent =
       "No ground truth in this bundle, so accuracy and IoU cannot be measured — " +
       "only what the model thinks it sees.";
-    host.appendChild(d);
-  }
-  const cloudCount = (p.cloudy || []).filter(Boolean).length;
-  if (cloudCount) {
-    const d = document.createElement("div");
-    d.className = "note";
-    d.textContent =
-      `${cloudCount} of ${p.n_dates} dates look cloudy. The model still uses them; ` +
-      "its attention usually drops on those days.";
     host.appendChild(d);
   }
 }

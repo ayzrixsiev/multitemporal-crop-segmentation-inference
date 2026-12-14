@@ -26,3 +26,12 @@ webapp/samples/*
 
 # Server + tunnel output from deploy/share.sh.
 deploy/logs/
+
+# The small bundle that lets a fresh clone run: trained weights + two patches.
+# It is the one exception to the *.npz / *.pth.tar rules above.
+!demo/samples/*/*.npz
+!demo/run/Fold_1/model.pth.tar
+
+# Server log and test caches.
+/logs/
+.pytest_cache/

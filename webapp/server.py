@@ -13,11 +13,15 @@ import io
 import json
 import os
 import sys
+import threading
+import time
 import uuid
+import zipfile
 from collections import OrderedDict
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Form
+import torch
+from fastapi import FastAPI, HTTPException, Form, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -25,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from webapp import inference  # noqa: E402
+from webapp import inference, telemetry  # noqa: E402
 from webapp.pastis_meta import (  # noqa: E402
     BANDS,
     CLASS_COLORS,
@@ -47,13 +51,24 @@ STATE = {
     "error": None,
     "samples_dir": os.path.join(HERE, "samples"),
     "fallback_norm": None,
+    "demo_metrics": None,
 }
+
+# One prediction at a time; everyone else waits in line. One patch needs up to
+# 1.5 GB of graphics memory, so a 4 GB laptop card cannot hold several: before
+# this queue existed, four people clicking at once ran the card out of memory.
+# MAX_WAITING keeps the line from growing without end -- past it the server says
+# "busy" straight away instead of leaving people hanging.
+PREDICT_LOCK = threading.Lock()
+MAX_WAITING = 30
+TELEMETRY = telemetry.Telemetry()
+LOG = telemetry.LOG
 
 # The rendered PNGs for the last few predictions. The browser asks for them one
 # request after the JSON, so they have to survive in between -- but there is no
 # reason to keep every prediction ever made.
 CACHE = OrderedDict()
-CACHE_LIMIT = 6
+CACHE_LIMIT = 40  # more than MAX_WAITING, so nobody's map expires while a line forms
 
 
 def _remember(token, maps):
@@ -104,6 +119,9 @@ def status():
     }
     if bundle is not None:
         payload["run"] = bundle.meta
+        # Only with --demo_metrics: example scores for the top bar. They travel
+        # beside the measured ones, never over them, and the page stars them.
+        payload["demo_metrics"] = STATE["demo_metrics"]
         payload["config"] = {
             k: bundle.config.get(k)
             for k in (
@@ -202,6 +220,80 @@ def _require_model():
     return STATE["bundle"]
 
 
+def _predict_in_line(bundle, path, name):
+    """Wait for a turn, run the model, and record how long both took.
+
+    Every way this can go wrong ends in a short message for the page and a line
+    in the log -- never in a dead server.
+    """
+    if TELEMETRY.waiting >= MAX_WAITING:
+        TELEMETRY.add(name, 503, 0.0, 0.0)
+        raise HTTPException(status_code=503, detail="The server is busy. Try again in a moment.")
+
+    arrived = time.perf_counter()
+    TELEMETRY.enter_queue()
+    PREDICT_LOCK.acquire()
+    TELEMETRY.leave_queue()
+    started = time.perf_counter()
+    status, n_dates = 500, None
+    telemetry.reset_gpu_peak()
+    try:
+        loaded = inference.load_sample(
+            path, name=name, fallback_norm=STATE["fallback_norm"]
+        )
+        n_dates = loaded.n_dates
+        result = inference.predict(bundle, loaded)
+        status = 200
+        return result
+    except torch.cuda.OutOfMemoryError:
+        # Another program may be using the card. Hand our spare memory back so
+        # the next request has a chance.
+        torch.cuda.empty_cache()
+        status = 503
+        raise HTTPException(
+            status_code=503,
+            detail="The graphics card is out of memory. Close other programs "
+            "that use it, or start the server with --device cpu.",
+        )
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        status = 400
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        finished = time.perf_counter()
+        TELEMETRY.add(
+            name,
+            status,
+            wait_s=started - arrived,
+            run_s=finished - started,
+            gpu_mb=telemetry.gpu_peak_mb() if bundle.device.type == "cuda" else None,
+            n_dates=n_dates,
+        )
+        PREDICT_LOCK.release()
+
+
+@app.exception_handler(Exception)
+def unexpected(request: Request, exc: Exception):
+    """Last safety net: the full trace goes to the log, a short line to the page."""
+    LOG.error("%s %s failed", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Something went wrong on the server. See logs/cropscope.log."},
+    )
+
+
+@app.get("/api/telemetry")
+def telemetry_json():
+    payload = TELEMETRY.summary()
+    bundle = STATE["bundle"]
+    payload["device"] = str(bundle.device) if bundle is not None else None
+    return payload
+
+
+@app.get("/telemetry")
+def telemetry_page():
+    return FileResponse(os.path.join(STATIC, "telemetry.html"))
+
+
 @app.post("/api/predict")
 def predict(sample: str = Form(default="")):
     bundle = _require_model()
@@ -214,14 +306,7 @@ def predict(sample: str = Form(default="")):
     path = _resolve_sample(sample)
     name = os.path.splitext(os.path.basename(path))[0]
 
-    try:
-        loaded = inference.load_sample(
-            path, name=name, fallback_norm=STATE["fallback_norm"]
-        )
-    except (ValueError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    payload, maps = inference.predict(bundle, loaded)
+    payload, maps = _predict_in_line(bundle, path, name)
     token = uuid.uuid4().hex[:16]
     _remember(token, maps)
     payload["token"] = token
@@ -285,7 +370,18 @@ def main():
     p.add_argument("--device", default=None, help="cuda or cpu (default: auto)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", default=8000, type=int)
+    p.add_argument(
+        "--demo_metrics",
+        default=None,
+        help="JSON with example scores to show (starred) in the top bar",
+    )
     args = p.parse_args()
+
+    if args.demo_metrics:
+        with open(args.demo_metrics, "r", encoding="utf-8") as fh:
+            STATE["demo_metrics"] = json.load(fh)
+
+    telemetry.setup_logging(os.path.join(ROOT, "logs"))
 
     STATE["samples_dir"] = os.path.abspath(args.samples)
     STATE["fallback_norm"] = _load_fallback_norm(STATE["samples_dir"])
@@ -304,6 +400,7 @@ def main():
         # Not fatal. The page still opens and explains what is missing, which is
         # more useful than a stack trace in the terminal.
         STATE["error"] = str(exc)
+        LOG.error("model not loaded: %s", exc)
         print("Model not loaded: {}".format(exc))
 
     print("Samples from {}".format(STATE["samples_dir"]))

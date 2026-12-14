@@ -1,0 +1,58 @@
+{
+  "fold": 1,
+  "train_folds": [
+    1,
+    2,
+    3
+  ],
+  "val_fold": [
+    4
+  ],
+  "test_fold": [
+    5
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "dir": "group1",
+      "label": "Group 1"
+    },
+    {
+      "id": 2,
+      "dir": "group2",
+      "label": "Group 2"
+    }
+  ],
+  "samples": [
+    {
+      "file": "group1/patch_40274.npz",
+      "name": "patch_40274",
+      "label": "Patch 40274",
+      "patch_id": 40274,
+      "fold": 2,
+      "tile": "t32ulu",
+      "group": 1,
+      "group_label": "Group 1",
+      "n_dates": 38,
+      "n_classes": 9,
+      "size_mb": 9.3,
+      "first_date": "2018-09-17",
+      "last_date": "2019-10-12"
+    },
+    {
+      "file": "group2/patch_40098.npz",
+      "name": "patch_40098",
+      "label": "Patch 40098",
+      "patch_id": 40098,
+      "fold": 5,
+      "tile": "t32ulu",
+      "group": 2,
+      "group_label": "Group 2",
+      "n_dates": 38,
+      "n_classes": 9,
+      "size_mb": 8.9,
+      "first_date": "2018-09-17",
+      "last_date": "2019-10-12"
+    }
+  ]
+}
