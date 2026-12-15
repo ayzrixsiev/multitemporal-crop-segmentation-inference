@@ -955,7 +955,7 @@ table.crops tbody tr.is-solo td { background: var(--panel-3); }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Declaration check and field card (IMPROVEMENT_PLAN.md, Part D).
+   Declaration check and field card.
    Status colours come from the tokens: --good, --accent (amber), --bad.
    ───────────────────────────────────────────────────────────────────────── */
 .check-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }

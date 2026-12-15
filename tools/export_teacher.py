@@ -26,6 +26,7 @@ refused if --out is the same folder as the training answers).
 
 import argparse
 import importlib.util
+import inspect
 import json
 import os
 import sys
@@ -75,12 +76,18 @@ def utae_teacher(res_dir, fold, device):
     return run
 
 
-def module_teacher(path, arg, fold, device):
-    """Any teacher written as a small module with load(arg, fold, device) -> f."""
+def module_teacher(path, arg, fold, device, dataset_folder, folds):
+    """Any teacher written as a small module with load(arg, fold, device, ...) -> f.
+
+    Modules that accept them also get the dataset folder and the folds being read,
+    so they can undo the normalisation (tools/teachers/maestro_adapter.py does).
+    """
     spec = importlib.util.spec_from_file_location("teacher_adapter", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.load(arg, fold, device)
+    params = inspect.signature(mod.load).parameters
+    extra = {k: v for k, v in (("dataset_folder", dataset_folder), ("folds", folds)) if k in params}
+    return mod.load(arg, fold, device, **extra)
 
 
 def to_twenty(logits):
@@ -127,7 +134,7 @@ def main():
             teachers.append(utae_teacher(rest, args.fold, device))
         elif kind == "module":
             path, _, arg = rest.partition(":")
-            teachers.append(module_teacher(path, arg, args.fold, device))
+            teachers.append(module_teacher(path, arg, args.fold, device, args.dataset_folder, folds))
         else:
             raise SystemExit("Unknown teacher kind '{}'".format(kind))
 

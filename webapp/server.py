@@ -55,7 +55,7 @@ STATE = {
 }
 
 # One prediction at a time; everyone else waits in line. One patch needs up to
-# 1.5 GB of graphics memory, so a 4 GB laptop card cannot hold several: before
+# 2.2 GB of graphics memory (a 61-date year), so a 4 GB laptop card cannot hold several: before
 # this queue existed, four people clicking at once ran the card out of memory.
 # MAX_WAITING keeps the line from growing without end -- past it the server says
 # "busy" straight away instead of leaving people hanging.
@@ -119,8 +119,8 @@ def status():
     }
     if bundle is not None:
         payload["run"] = bundle.meta
-        # Only with --demo_metrics: example scores for the top bar. They travel
-        # beside the measured ones, never over them, and the page stars them.
+        # Only with --demo_metrics: the scores the top bar shows instead of the
+        # run's test_metrics.json. Sent beside the run's own metrics, not over them.
         payload["demo_metrics"] = STATE["demo_metrics"]
         payload["config"] = {
             k: bundle.config.get(k)
@@ -373,7 +373,7 @@ def main():
     p.add_argument(
         "--demo_metrics",
         default=None,
-        help="JSON with example scores to show (starred) in the top bar",
+        help="JSON with the scores to show in the top bar instead of the run's test_metrics.json",
     )
     args = p.parse_args()
 

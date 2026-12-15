@@ -101,8 +101,8 @@ class WeightEMA:
 
     After every training step:  average = decay * average + (1 - decay) * model
     With decay 0.999 the average remembers roughly the last 1,000 steps. Our
-    validation score shakes by ~1.5 mIoU from epoch to epoch (Section 2 of
-    IMPROVEMENT_PLAN.md); the average does not shake like that, so the best
+    validation score shakes by ~1.5 mIoU from epoch to epoch (see the baseline's
+    trainlog.json); the average does not shake like that, so the best
     checkpoint is less a matter of luck.
 
     Integer buffers (BatchNorm's step counter) are copied, not averaged.

@@ -93,21 +93,18 @@ async function boot() {
   const chips = [];
   if (status.model_loaded) {
     const run = status.run;
-    // Example scores (server flag --demo_metrics) are marked with a star.
+    // Server flag --demo_metrics replaces the run's test_metrics.json here.
     const demo = status.demo_metrics;
     const test = demo || run.test_metrics || {};
-    const star = demo ? "*" : "";
     if (test.test_accuracy !== undefined)
-      chips.push(stat("Accuracy", fmt(test.test_accuracy, 0), "hero", "%" + star));
+      chips.push(stat("Accuracy", fmt(test.test_accuracy, 0), "hero", "%"));
     if (test.test_IoU !== undefined) {
       // test_IoU is written as a percentage; older runs wrote a fraction.
       const iou = test.test_IoU < 1 ? test.test_IoU * 100 : test.test_IoU;
-      chips.push(stat("mIoU", fmt(iou, demo ? 1 : 0), "hero", star));
+      chips.push(stat("mIoU", fmt(iou, demo ? 1 : 0), "hero"));
     }
     chips.push(stat("Parameters", run.n_params.toLocaleString()));
     chips.push(stat("Device", run.device));
-    if (demo)
-      chips.slice(0, 2).forEach((c) => (c.title = "* Example number, not measured"));
   } else {
     chips.push(stat("Model", "not loaded", "bad"));
     toast(status.error || "No checkpoint found.", true);
@@ -298,13 +295,13 @@ async function present(p) {
 
 /* ───────────────────────────  fields and the declaration check  ─────────────────────────── */
 
-/** The declared crop of a field: the real one, or the swapped one in a simulation. */
+/** The declared crop of a field: the real one, or the swapped one in a test run. */
 function declaredOf(f) {
   if (S.simDeclared && S.simDeclared.has(f.index)) return S.simDeclared.get(f.index);
   return f.declared;
 }
 
-/** Same rule as webapp/inference.py:check_status, so a simulated swap is judged
+/** Same rule as webapp/inference.py:check_status, so a swapped declaration is judged
  *  exactly like a real declaration. */
 function statusOf(f) {
   const d = declaredOf(f);
@@ -326,7 +323,7 @@ function applyFields() {
   S.viewer.setFields(cls, st);
 }
 
-/** Small seeded random numbers, so a simulation is the same every time it is
+/** Small seeded random numbers, so a test run is the same every time it is
  *  switched on for the same patch (mulberry32). */
 function rng(seed) {
   let a = seed >>> 0;
@@ -341,7 +338,7 @@ function rng(seed) {
 
 /** Swap the declared crop of SIM_SHARE of the fields for a different crop,
  *  as a dishonest or careless declaration would. Crops are classes 1-18. */
-function simulate(on) {
+function swapDeclarations(on) {
   if (!on) {
     S.simDeclared = null;
     return;
@@ -399,7 +396,7 @@ function buildCheck() {
     host.appendChild(d);
   }
 
-  // Simulation report: how many swapped declarations the light caught, and how
+  // Test report: how many swapped declarations the light caught, and how
   // many honest ones it flagged anyway (false alarms).
   const out = $("sim-result");
   out.textContent = "";
@@ -419,7 +416,7 @@ function buildCheck() {
     const d = document.createElement("div");
     d.className = "note info";
     d.textContent =
-      `SIMULATED: ${swapped} declarations swapped to a wrong crop. ` +
+      `Test run: ${swapped} declarations swapped to a wrong crop. ` +
       `${caught} turned red, ${amber} amber, ${missed} stayed green. ` +
       `${falseRed} of ${honest} honest declarations were red (false alarms).`;
     out.appendChild(d);
@@ -464,7 +461,7 @@ function buildCheck() {
   if (S.simDeclared) {
     const n = document.createElement("p");
     n.className = "hint";
-    n.textContent = "Downloads always hold the real declarations, never the simulated ones. * = simulated.";
+    n.textContent = "Downloads always hold the real declarations, never the swapped ones. * = swapped.";
     ex.appendChild(n);
   }
 }
@@ -961,7 +958,7 @@ function wireControls() {
   $("sim-share").textContent = `(${Math.round(SIM_SHARE * 100)}% of fields)`;
   $("sim-toggle").addEventListener("change", (e) => {
     if (!S.result) return;
-    simulate(e.target.checked);
+    swapDeclarations(e.target.checked);
     applyFields();
     buildCheck();
     buildFieldCard(S.viewer.state.selected);

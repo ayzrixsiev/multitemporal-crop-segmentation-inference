@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 
 PORT="${PORT:-8000}"
@@ -39,9 +40,10 @@ trap cleanup EXIT INT TERM
 cd "$ROOT"
 
 echo "[1/2] Loading the model..."
+# Extra arguments go to the server, e.g.  deploy/share.sh --demo_metrics scores.json
 uv run python -u webapp/server.py \
     --res_dir results --fold 1 --samples samples \
-    --host 127.0.0.1 --port "$PORT" >"$SERVER_LOG" 2>&1 &
+    --host 127.0.0.1 --port "$PORT" "$@" >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 90); do

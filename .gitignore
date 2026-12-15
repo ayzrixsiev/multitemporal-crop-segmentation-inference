@@ -35,3 +35,12 @@ deploy/logs/
 # Server log and test caches.
 /logs/
 .pytest_cache/
+
+# Course documents and planning notes: kept locally, not part of the code.
+/Scientific Research Midterm/
+/Scientific Research Final/
+/Computer Vision Midterm/
+/Computer Vision Final/
+/Progress Report/
+/IMPROVEMENT_PLAN.md
+/METHODS.md

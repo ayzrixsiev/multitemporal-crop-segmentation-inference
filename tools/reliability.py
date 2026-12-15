@@ -1,5 +1,5 @@
 """
-Can the model tell when it is wrong? Not upstream. (IMPROVEMENT_PLAN.md, Part C)
+Can the model tell when it is wrong? Not upstream.
 
 Run on Kaggle, after training:
 

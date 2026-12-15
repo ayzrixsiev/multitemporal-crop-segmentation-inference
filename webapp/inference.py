@@ -468,7 +468,7 @@ def encode_index_map(arr):
 
 
 # --------------------------------------------------------------------------- #
-#  Fields: from a map of pixels to a list of farms (IMPROVEMENT_PLAN.md, Part D)
+#  Fields: from a map of pixels to a list of farms
 # --------------------------------------------------------------------------- #
 
 # Without calibration.json there is no guarantee, so a plain cut-off is used and
